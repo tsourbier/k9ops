@@ -1,17 +1,18 @@
 # K9Ops Data Model (MVP Baseline)
 
-**Version:** 1.5.0 | **Status:** Active Baseline
+**Version:** 1.6.0 | **Status:** Active Baseline
 
 **Project:** K9Ops — Infrastructure Guardian
 
-**Aligns With:** `constitution.md` (v2.2.0), `DOMAIN-MODEL.md` (v0.7)
+**Aligns With:** `constitution.md` (v2.2.0), `DOMAIN-MODEL.md` (v0.8)
 
-**Alignment Note (v1.5.0):** This revision reconciles the persistence contract with
-`DOMAIN-MODEL.md` v0.7. No MVP table, column, enum value, canonical identity key, health
-roll-up rule or state machine changed. The revision adds explicit mappings and cross-references
-for concepts the domain model defines but the MVP does not yet persist (Notifications, Dashboard
-Associations, Backup domain, Saved Views, deferred relationship types, deferred check scopes),
-and records the reserved shape those concepts will take. Sections 8–14 are new.
+**Alignment Note (v1.6.0):** Reconciles v1.5.0 with decisions taken during the v0.7 domain-model
+alignment review. Adds first-class Check duration, multi-finding security/maintenance modelling
+with retention, per-resource push-reporting interval resolution, out-of-the-box Kubernetes and
+Docker resource types, and a `DB_CONNECTIVITY` check type. Records the MVP representation of
+Observations and the deferred status of explicit per-resource capabilities and dependency-aware
+roll-up. No existing table, column, enum value, canonical identity key, health roll-up rule or
+state machine is removed or semantically changed.
 
 ## 1. Purpose & Scope Boundaries
 
@@ -29,7 +30,7 @@ dedicated observability backends; this model defines how K9Ops correlates it wit
 
 - **Timestamps:** `TIMESTAMPTZ` stored in UTC.
 
-- **Concurrency Control:** Integer `version` column (`@Version` in JPA) on mutable aggregate roots (`users`, `herds`, `herd_environments`, `resources`, `checks`, `observability_sources`).
+- **Concurrency Control:** Integer `version` column (`@Version` in JPA) on mutable aggregate roots (`users`, `herds`, `herd_environments`, `resources`, `checks`, `observability_sources`, `resource_findings`).
 
 - **Secrets Rule (Constitution Principle II):** Raw credentials, SSH private keys, API tokens, and MFA secrets MUST NEVER be stored in PostgreSQL. Only opaque `secret_ref` URIs (e.g., `openbao://secret/k9ops/hosts/prod-db-01`) are persisted.
 
@@ -37,30 +38,42 @@ dedicated observability backends; this model defines how K9Ops correlates it wit
 
 ### MVP vs. Deferred Scope
 
-| Included in Read-Only MVP (`data-model.md` v1.5)                                                           | Deferred to Phase 2+ (Do Not Implement Yet)                        |
+| Included in Read-Only MVP (`data-model.md` v1.6)                                                           | Deferred to Phase 2+ (Do Not Implement Yet)                        |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Users, service principals, RBAC, MFA metadata and Single-Operator Mode policy                             | Custom dynamic RBAC roles & OIDC external identity mapping         |
 | Append-only `audit_events` with controlled retention expiry                                                | Long-term external SIEM / OpenSearch audit streaming               |
 | Herds, `herd_environments` and canonical membership (`herd_resources`)                                     | Automated multi-stage release promotion pipelines & config diffing |
-| Typed core resources and persistent external identifiers                                                  | User-defined resource and relationship type schemas                |
+| Typed core resources and persistent external identifiers                                                   | User-defined resource and relationship type schemas                |
 | Typed MVP relationships with provenance                                                                   | Additional topology inference and relationship types               |
 | Resource-scoped scheduled checks and deterministic health roll-up                                          | Herd-, Environment- and relationship-scoped checks                 |
 | Metadata mappings to dedicated metrics, logs and trace backends                                            | Backup domain entities and backup/restore orchestration            |
 | Resource inventory retirement and reversible lifecycle metadata                                            | State-changing maintenance operations and rollback                |
-|                                                                                                           | Multi-step operation workflow DAGs and policy-driven remediation  |
-|                                                                                                           | Notifications, per-user read state and deduplication (§9)          |
-|                                                                                                           | Dashboard associations to external observability tools (§10)       |
-|                                                                                                           | Saved graphical views and presentation overrides (§13)             |
-|                                                                                                           | `DEPLOYED_ON`, `COMMUNICATES_WITH`, `EXPOSES` relationship types (§11) |
-|                                                                                                           | Backup domain: systems, policies, jobs, executions, restores (§12) |
+| Multiple normalized resource findings (security & maintenance) with auto-resolution and configurable retention | Multi-step operation workflow DAGs and policy-driven remediation |
+| Per-resource / per-environment / per-herd / global push-reporting interval                                  | Notifications, per-user read state and deduplication (§9)          |
+| Kubernetes resource types (`K8S_CLUSTER`, `K8S_NAMESPACE`, `K8S_NODE`, `K8S_WORKLOAD`, `K8S_POD`), `DOCKER_ENGINE`, and `DB_CONNECTIVITY` check type | Dashboard associations to external observability tools (§10)       |
+|                                                                                                            | Saved graphical views and presentation overrides (§13)             |
+|                                                                                                            | `DEPLOYED_ON`, `COMMUNICATES_WITH`, `EXPOSES` relationship types (§11) |
+|                                                                                                            | Backup domain: systems, policies, jobs, executions, restores (§12) |
 
 Deferred rows are listed so that the domain model's concepts have a named home in this
 document. They MUST NOT be implemented before their phase is opened by a SpecKit feature.
 
+Additional deferred concepts:
+
+- **Explicit per-resource capability set** (`DOMAIN-MODEL.md` §7.1). The MVP infers capabilities
+  from `management_mode`, configured `checks`, `observability_sources` and presence of
+  `secret_ref`. A unified capability model is later-phase.
+- **Unified Observations entity** (`DOMAIN-MODEL.md` §8.1). The MVP represents observations
+  distributively: `check_results` (probe outcomes), `resources.attributes_json` +
+  `last_observed_at` (discovery facts), `observability_sources` (external telemetry
+  references). No `observations` table exists in the MVP.
+- **Dependency-aware health roll-up.** `DOMAIN-MODEL.md` §3.4 defers it; §8.6's dependency
+  clause is the longer-term target. §6.3 note in this document records the MVP scope.
+
 ## 2. Entity-Relationship Overview
 
 MVP entities only. Deferred entities (Notifications, Dashboard Associations, Saved Views,
-Backup domain) are described in Sections 8–12 and are intentionally absent from this diagram
+Backup domain) are described in Sections 9–13 and are intentionally absent from this diagram
 until their phase is opened.
 
 ```mermaid
@@ -75,6 +88,8 @@ erDiagram
     RESOURCES ||--o{ OBSERVABILITY_SOURCES : observed_through
     RESOURCES ||--o{ CHECKS : checked_by
     CHECKS ||--o{ CHECK_RESULTS : produces
+    RESOURCES ||--o{ RESOURCE_FINDINGS : has
+    RESOURCE_FINDINGS }o--o| CHECK_RESULTS : sourced_from
     RESOURCES ||--o{ RESOURCE_RELATIONSHIPS : source
     RESOURCES ||--o{ RESOURCE_RELATIONSHIPS : target
 ```
@@ -85,56 +100,60 @@ erDiagram
 
 Represents human operators and administrators. Service/background workers authenticate via scoped service tokens and are not rows in `users`.
 
-| Column           | Type           | Constraints              | Description                                |
-| ---------------- | -------------- | ------------------------ | ------------------------------------------ |
-| `id`             | `UUID`         | `PK`                     | UUIDv7 identifier                          |
-| `email`          | `VARCHAR(255)` | `NOT NULL, UNIQUE`       | Normalized lowercase login email           |
-| `display_name`   | `VARCHAR(120)` | `NOT NULL`               | Human-readable operator name               |
-| `password_hash`  | `VARCHAR(255)` | `NOT NULL`               | Argon2id encoded hash                      |
-| `role`           | `VARCHAR(32)`  | `NOT NULL`               | Enum: `ADMIN`, `OPERATOR`, `VIEWER`        |
-| `mfa_enabled`    | `BOOLEAN`      | `NOT NULL DEFAULT FALSE` | Whether TOTP MFA is enrolled and active; privileged accounts must satisfy system policy |
-| `mfa_secret_ref` | `VARCHAR(512)` | `NULL`                   | Secret provider reference for TOTP seed    |
-| `active`         | `BOOLEAN`      | `NOT NULL DEFAULT TRUE`  | Soft-disable flag preserving audit history |
-| `created_at`     | `TIMESTAMPTZ`  | `NOT NULL`               | Creation timestamp (UTC)                   |
-| `updated_at`     | `TIMESTAMPTZ`  | `NOT NULL`               | Last update timestamp (UTC)                |
-| `version`        | `INTEGER`      | `NOT NULL DEFAULT 0`     | Optimistic lock version                    |
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 identifier |
+| `email` | `VARCHAR(255)` | `NOT NULL, UNIQUE` | Normalized lowercase login email |
+| `display_name` | `VARCHAR(120)` | `NOT NULL` | Human-readable operator name |
+| `password_hash` | `VARCHAR(255)` | `NOT NULL` | Argon2id encoded hash |
+| `role` | `VARCHAR(32)` | `NOT NULL` | Enum: `ADMIN`, `OPERATOR`, `VIEWER` |
+| `mfa_enabled` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | Whether TOTP MFA is enrolled and active; privileged accounts must satisfy system policy |
+| `mfa_secret_ref` | `VARCHAR(512)` | `NULL` | Secret provider reference for TOTP seed |
+| `active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Soft-disable flag preserving audit history |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Creation timestamp (UTC) |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Last update timestamp (UTC) |
+| `version` | `INTEGER` | `NOT NULL DEFAULT 0` | Optimistic lock version |
 
 ### 3.2 `system_settings`
 
 Singleton policy configuration row (`id = 1`) controlling global governance switches.
 
-| Column                              | Type          | Constraints                 | Description |
-| ----------------------------------- | ------------- | --------------------------- | ----------- |
-| `id`                                | `SMALLINT`    | `PK, CHECK (id = 1)`        | Enforces single configuration row |
-| `single_operator_mode`              | `BOOLEAN`     | `NOT NULL DEFAULT FALSE`    | Allows requester to self-approve when `TRUE` |
-| `mfa_required_for_privileged_roles` | `BOOLEAN`     | `NOT NULL DEFAULT TRUE`     | Requires MFA for `ADMIN` and `OPERATOR` accounts |
-| `audit_retention_days`              | `INTEGER`     | `NOT NULL DEFAULT 365`      | Audit retention period; expired rows may be removed only by the retention procedure |
-| `check_retention_days`              | `INTEGER`     | `NOT NULL DEFAULT 30`       | Retention window for `check_results` |
-| `execution_log_retention_days`      | `INTEGER`     | `NULL`                      | Phase 2+ setting; MUST be configured before maintenance operations are enabled |
-| `updated_by_user_id`                | `UUID`        | `FK -> users(id), NULL`     | Last administrator who modified settings |
-| `updated_at`                        | `TIMESTAMPTZ` | `NOT NULL`                  | Timestamp of last change (UTC) |
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `SMALLINT` | `PK, CHECK (id = 1)` | Enforces single configuration row |
+| `single_operator_mode` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | Allows requester to self-approve when `TRUE` |
+| `mfa_required_for_privileged_roles` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Requires MFA for `ADMIN` and `OPERATOR` accounts |
+| `audit_retention_days` | `INTEGER` | `NOT NULL DEFAULT 365` | Audit retention period; expired rows may be removed only by the retention procedure |
+| `check_retention_days` | `INTEGER` | `NOT NULL DEFAULT 30` | Retention window for `check_results` |
+| `finding_stale_after_seconds` | `INTEGER` | `NOT NULL DEFAULT 86400` | `OPEN` findings not confirmed within this window auto-resolve to `RESOLVED` |
+| `finding_retention_days` | `INTEGER` | `NOT NULL DEFAULT 90` | Retention window for non-`OPEN` `resource_findings` before the retention procedure purges them |
+| `ephemeral_resource_retention_days` | `INTEGER` | `NOT NULL DEFAULT 7` | Absence window after which resource types declared ephemeral (e.g. `K8S_POD`) may be physically removed by the retention procedure |
+| `push_reporting_interval_seconds` | `INTEGER` | `NULL` | Global fallback reporting interval for `PUSH_REPORTED` resources; lowest-priority resolution step (§6.1) |
+| `execution_log_retention_days` | `INTEGER` | `NULL` | Phase 2+ setting; MUST be configured before maintenance operations are enabled |
+| `updated_by_user_id` | `UUID` | `FK -> users(id), NULL` | Last administrator who modified settings |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Timestamp of last change (UTC) |
 
 ### 3.3 `audit_events`
 
 Immutable, append-only security and operational audit trail (Constitution Principle V).
 
-| Column                     | Type           | Constraints                         | Description                                                                                                                                                                                                                     |
-| -------------------------- | -------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`                       | `UUID`         | `PK`                                | UUIDv7 identifier                                                                                                                                                                                                               |
-| `occurred_at`              | `TIMESTAMPTZ`  | `NOT NULL`                          | Event timestamp (UTC)                                                                                                                                                                                                           |
-| `correlation_id`           | `VARCHAR(64)`  | `NOT NULL`                          | Request or background job trace ID                                                                                                                                                                                              |
-| `actor_type`               | `VARCHAR(16)`  | `NOT NULL`                          | Enum: `USER`, `SERVICE`, `SYSTEM`                                                                                                                                                                                               |
-| `actor_user_id`            | `UUID`         | `FK -> users(id), NULL`             | Populated only when `actor_type = 'USER'`                                                                                                                                                                                       |
-| `actor_service_id`         | `UUID`         | `FK -> service_principals(id), NULL` | Populated only when `actor_type = 'SERVICE'`                                                                                                                                                                                    |
-| `action`                   | `VARCHAR(64)`  | `NOT NULL`                          | Enum: `AUTH_LOGIN`, `AUTH_FAILED`, `AUTHZ_DENIED`, `POLICY_CHANGED`, `ENVIRONMENT_CHANGED`, `RESOURCE_MUTATED`, `RESOURCE_LIFECYCLE_CHANGED`, `SECRET_ACCESSED`, `AUDIT_RETENTION_PURGED`, `OP_REQUESTED`, `OP_APPROVED`, `OP_SELF_APPROVED`, `OP_REJECTED`, `OP_CANCELLED`, `OP_EXECUTED`, `OP_ROLLBACK_STARTED`, `OP_ROLLBACK_FAILED`, `OP_SUCCEEDED`, `OP_FAILED`, `OP_ROLLED_BACK` |
-| `target_type`              | `VARCHAR(64)`  | `NOT NULL`                          | Entity type (`USER`, `HERD`, `HERD_ENVIRONMENT`, `RESOURCE`, `OPERATION`, `SYSTEM_POLICY`)                                                                                                                                      |
-| `target_id`                | `VARCHAR(128)` | `NOT NULL`                          | Canonical ID of target entity                                                                                                                                                                                                   |
-| `herd_id`                  | `UUID`         | `FK -> herds(id), NULL`             | Operational Herd context if applicable                                                                                                                                                                                          |
-| `herd_environment_id`      | `UUID`         | `NULL`                              | Environment context; when set, `herd_id` is required and must match its owner                                                                                                                                                  |
-| `maintenance_operation_id` | `UUID`         | `NULL`                              | Typed operation link; Phase 2 adds an FK to `maintenance_operations`                                                                                                                                                           |
-| `outcome`                  | `VARCHAR(16)`  | `NOT NULL`                          | Enum: `SUCCESS`, `DENIED`, `FAILURE`                                                                                                                                                                                            |
-| `single_operator_override` | `BOOLEAN`      | `NOT NULL DEFAULT FALSE`            | `TRUE` when separation of duties was bypassed via `single_operator_mode`                                                                                                                                                        |
-| `details_json`             | `JSONB`        | `NOT NULL DEFAULT '{}'`             | Sanitized context (passed through `SecretRedactor` prior to insert)                                                                                                                                                             |
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 identifier |
+| `occurred_at` | `TIMESTAMPTZ` | `NOT NULL` | Event timestamp (UTC) |
+| `correlation_id` | `VARCHAR(64)` | `NOT NULL` | Request or background job trace ID |
+| `actor_type` | `VARCHAR(16)` | `NOT NULL` | Enum: `USER`, `SERVICE`, `SYSTEM` |
+| `actor_user_id` | `UUID` | `FK -> users(id), NULL` | Populated only when `actor_type = 'USER'` |
+| `actor_service_id` | `UUID` | `FK -> service_principals(id), NULL` | Populated only when `actor_type = 'SERVICE'` |
+| `action` | `VARCHAR(64)` | `NOT NULL` | Enum: `AUTH_LOGIN`, `AUTH_FAILED`, `AUTHZ_DENIED`, `POLICY_CHANGED`, `ENVIRONMENT_CHANGED`, `RESOURCE_MUTATED`, `RESOURCE_LIFECYCLE_CHANGED`, `RESOURCE_FINDING_CHANGED`, `SECRET_ACCESSED`, `AUDIT_RETENTION_PURGED`, `FINDINGS_RETENTION_PURGED`, `OP_REQUESTED`, `OP_APPROVED`, `OP_SELF_APPROVED`, `OP_REJECTED`, `OP_CANCELLED`, `OP_EXECUTED`, `OP_ROLLBACK_STARTED`, `OP_ROLLBACK_FAILED`, `OP_SUCCEEDED`, `OP_FAILED`, `OP_ROLLED_BACK` |
+| `target_type` | `VARCHAR(64)` | `NOT NULL` | Entity type (`USER`, `HERD`, `HERD_ENVIRONMENT`, `RESOURCE`, `RESOURCE_FINDING`, `OPERATION`, `SYSTEM_POLICY`) |
+| `target_id` | `VARCHAR(128)` | `NOT NULL` | Canonical ID of target entity |
+| `herd_id` | `UUID` | `FK -> herds(id), NULL` | Operational Herd context if applicable |
+| `herd_environment_id` | `UUID` | `NULL` | Environment context; when set, `herd_id` is required and must match its owner |
+| `maintenance_operation_id` | `UUID` | `NULL` | Typed operation link; Phase 2 adds an FK to `maintenance_operations` |
+| `outcome` | `VARCHAR(16)` | `NOT NULL` | Enum: `SUCCESS`, `DENIED`, `FAILURE` |
+| `single_operator_override` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | `TRUE` when separation of duties was bypassed via `single_operator_mode` |
+| `details_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Sanitized context (passed through `SecretRedactor` prior to insert) |
 
 **Constraints:**
 
@@ -153,54 +172,56 @@ The retention procedure records the purged date range and row count as an
 Non-human identities used by workers, schedulers and integrations. Authentication credentials
 are managed outside PostgreSQL; only opaque secret references are stored.
 
-| Column       | Type           | Constraints              | Description |
-| ------------ | -------------- | ------------------------ | ----------- |
-| `id`         | `UUID`         | `PK`                     | UUIDv7 identifier |
-| `name`       | `VARCHAR(120)` | `NOT NULL, UNIQUE`       | Human-readable principal name |
-| `kind`       | `VARCHAR(24)`  | `NOT NULL`               | Enum: `WORKER`, `SCHEDULER`, `INTEGRATION` |
-| `scopes_json`| `JSONB`        | `NOT NULL DEFAULT '[]'`  | Least-privilege scopes |
-| `secret_ref` | `VARCHAR(512)` | `NULL`                   | Opaque reference to externally managed credentials |
-| `active`     | `BOOLEAN`      | `NOT NULL DEFAULT TRUE`  | Soft-disable flag |
-| `created_at` | `TIMESTAMPTZ`  | `NOT NULL`               | Creation timestamp (UTC) |
-| `updated_at` | `TIMESTAMPTZ`  | `NOT NULL`               | Last update timestamp (UTC) |
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 identifier |
+| `name` | `VARCHAR(120)` | `NOT NULL, UNIQUE` | Human-readable principal name |
+| `kind` | `VARCHAR(24)` | `NOT NULL` | Enum: `WORKER`, `SCHEDULER`, `INTEGRATION` |
+| `scopes_json` | `JSONB` | `NOT NULL DEFAULT '[]'` | Least-privilege scopes |
+| `secret_ref` | `VARCHAR(512)` | `NULL` | Opaque reference to externally managed credentials |
+| `active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Soft-disable flag |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Creation timestamp (UTC) |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Last update timestamp (UTC) |
 
 ### 3.5 `herds`
 
 Logical operational scope representing an application, service, or platform (`DOMAIN-MODEL.md` §3).
 
-| Column              | Type           | Constraints                  | Description                                                                                       |
-| ------------------- | -------------- | ---------------------------- | ------------------------------------------------------------------------------------------------- |
-| `id`                | `UUID`         | `PK`                         | UUIDv7 identifier                                                                                 |
-| `slug`              | `VARCHAR(100)` | `NOT NULL, UNIQUE`           | URL-safe identifier (e.g., `k9ops-self`, `onlinetri`)                                             |
-| `name`              | `VARCHAR(150)` | `NOT NULL`                   | Display name                                                                                      |
-| `description`       | `TEXT`         | `NULL`                       | Operational purpose                                                                               |
-| `is_system_managed` | `BOOLEAN`      | `NOT NULL DEFAULT FALSE`     | `TRUE` for the built-in K9Ops self-observation Herd                                               |
-| `health_status`     | `VARCHAR(16)`  | `NOT NULL DEFAULT 'UNKNOWN'` | Aggregate enum rolled up from all active environments except `UNREACHABLE_LOCAL`; see Section 6.3 |
-| `health_reason`     | `TEXT`         | `NULL`                       | Human-readable explanation of current Herd health                                                 |
-| `created_at`        | `TIMESTAMPTZ`  | `NOT NULL`                   | Creation timestamp (UTC)                                                                          |
-| `updated_at`        | `TIMESTAMPTZ`  | `NOT NULL`                   | Last update timestamp (UTC)                                                                       |
-| `version`           | `INTEGER`      | `NOT NULL DEFAULT 0`         | Optimistic lock version                                                                           |
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 identifier |
+| `slug` | `VARCHAR(100)` | `NOT NULL, UNIQUE` | URL-safe identifier (e.g., `k9ops-self`, `onlinetri`) |
+| `name` | `VARCHAR(150)` | `NOT NULL` | Display name |
+| `description` | `TEXT` | `NULL` | Operational purpose |
+| `is_system_managed` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | `TRUE` for the built-in K9Ops self-observation Herd |
+| `push_reporting_interval_seconds` | `INTEGER` | `NULL, CHECK (push_reporting_interval_seconds >= 30)` | Herd-level default reporting interval for `PUSH_REPORTED` resources; overrides `system_settings` |
+| `health_status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'UNKNOWN'` | Aggregate enum rolled up from all active environments except `UNREACHABLE_LOCAL`; see Section 6.3 |
+| `health_reason` | `TEXT` | `NULL` | Human-readable explanation of current Herd health |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Creation timestamp (UTC) |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Last update timestamp (UTC) |
+| `version` | `INTEGER` | `NOT NULL DEFAULT 0` | Optimistic lock version |
 
 ### 3.6 `herd_environments`
 
 Operational environment partitions within a Herd (`testing`, `staging`, `production`, or temporary preview environments). When a new Herd is created, a default `production` environment (`slug = 'production'`) is automatically provisioned.
 
-| Column                       | Type           | Constraints                                   | Description                                                                                      |
-| ---------------------------- | -------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `id`                         | `UUID`         | `PK`                                          | UUIDv7 identifier                                                                                |
-| `herd_id`                    | `UUID`         | `NOT NULL, FK -> herds(id) ON DELETE CASCADE` | Owning Herd                                                                                      |
-| `slug`                       | `VARCHAR(64)`  | `NOT NULL`                                    | Environment slug (e.g., `testing`, `staging`, `production`, `staging-pr-12`)                     |
-| `name`                       | `VARCHAR(120)` | `NOT NULL`                                    | Display name                                                                                     |
-| `kind`                       | `VARCHAR(24)`  | `NOT NULL`                                    | Enum: `TESTING`, `STAGING`, `PRODUCTION`, `CUSTOM`                                               |
-| `ephemeral`                  | `BOOLEAN`      | `NOT NULL DEFAULT FALSE`                      | `TRUE` for temporary staging/preview environments                                                |
-| `reachability_mode`          | `VARCHAR(24)`  | `NOT NULL DEFAULT 'DIRECT_REACHABLE'`         | Enum: `DIRECT_REACHABLE`, `UNREACHABLE_LOCAL`, `PUSH_REPORTED`                                   |
-| `lifecycle_state`            | `VARCHAR(24)`  | `NOT NULL DEFAULT 'ACTIVE'`                   | Enum: `ACTIVE`, `ARCHIVED` (set to `ARCHIVED` when ephemeral staging is torn down)               |
-| `require_staging_validation` | `BOOLEAN`      | `NOT NULL DEFAULT FALSE`                      | Policy hint for `PRODUCTION` environments indicating changes should be tested in `STAGING` first |
-| `health_status`              | `VARCHAR(16)`  | `NOT NULL DEFAULT 'UNKNOWN'`                  | Enum: `HEALTHY`, `DEGRADED`, `CRITICAL`, `UNKNOWN`                                               |
-| `health_reason`              | `TEXT`         | `NULL`                                        | Human-readable explanation of environment health                                                 |
-| `created_at`                 | `TIMESTAMPTZ`  | `NOT NULL`                                    | Creation timestamp (UTC)                                                                         |
-| `updated_at`                 | `TIMESTAMPTZ`  | `NOT NULL`                                    | Last update timestamp (UTC)                                                                      |
-| `version`                    | `INTEGER`      | `NOT NULL DEFAULT 0`                          | Optimistic lock version                                                                          |
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 identifier |
+| `herd_id` | `UUID` | `NOT NULL, FK -> herds(id) ON DELETE CASCADE` | Owning Herd |
+| `slug` | `VARCHAR(64)` | `NOT NULL` | Environment slug (e.g., `testing`, `staging`, `production`, `staging-pr-12`) |
+| `name` | `VARCHAR(120)` | `NOT NULL` | Display name |
+| `kind` | `VARCHAR(24)` | `NOT NULL` | Enum: `TESTING`, `STAGING`, `PRODUCTION`, `CUSTOM` |
+| `ephemeral` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | `TRUE` for temporary staging/preview environments |
+| `reachability_mode` | `VARCHAR(24)` | `NOT NULL DEFAULT 'DIRECT_REACHABLE'` | Enum: `DIRECT_REACHABLE`, `UNREACHABLE_LOCAL`, `PUSH_REPORTED` |
+| `lifecycle_state` | `VARCHAR(24)` | `NOT NULL DEFAULT 'ACTIVE'` | Enum: `ACTIVE`, `ARCHIVED` (set to `ARCHIVED` when ephemeral staging is torn down) |
+| `require_staging_validation` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | Policy hint for `PRODUCTION` environments indicating changes should be tested in `STAGING` first |
+| `push_reporting_interval_seconds` | `INTEGER` | `NULL, CHECK (push_reporting_interval_seconds >= 30)` | Environment-level default reporting interval; overrides Herd and system defaults |
+| `health_status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'UNKNOWN'` | Enum: `HEALTHY`, `DEGRADED`, `CRITICAL`, `UNKNOWN` |
+| `health_reason` | `TEXT` | `NULL` | Human-readable explanation of environment health |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Creation timestamp (UTC) |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Last update timestamp (UTC) |
+| `version` | `INTEGER` | `NOT NULL DEFAULT 0` | Optimistic lock version |
 
 **Constraints:**
 
@@ -211,42 +232,47 @@ Operational environment partitions within a Herd (`testing`, `staging`, `product
 
 Canonical infrastructure or logical entity (`DOMAIN-MODEL.md` §4). Shared resources exist once here and link to multiple Herds or Environments via `herd_resources`.
 
-| Column               | Type           | Constraints                       | Description                                                                              |
-| -------------------- | -------------- | --------------------------------- | ---------------------------------------------------------------------------------------- |
-| `id`                 | `UUID`         | `PK`                              | UUIDv7 canonical internal ID                                                             |
-| `canonical_key`      | `VARCHAR(255)` | `NOT NULL, UNIQUE`                | Deterministic reconciliation key (see Section 5)                                         |
-| `type`               | `VARCHAR(32)`  | `NOT NULL`                        | Enum: `HOST`, `CONTAINER`, `SERVICE`, `DATABASE`, `EXTERNAL_ENDPOINT`, `CONCEPTUAL`      |
-| `category`           | `VARCHAR(32)`  | `NOT NULL`                        | Enum: `PHYSICAL`, `VIRTUAL`, `RUNTIME`, `APPLICATION`, `DATA`, `EXTERNAL`, `CONCEPTUAL`  |
-| `name`               | `VARCHAR(150)` | `NOT NULL`                        | Human-readable label                                                                     |
-| `owner_label`        | `VARCHAR(150)` | `NULL`                            | Administrative owner/team label; descriptive only, NOT an RBAC binding or management authority (`DOMAIN-MODEL.md` §6) |
-| `management_mode`    | `VARCHAR(24)`  | `NOT NULL DEFAULT 'OBSERVE_ONLY'` | Enum: `OBSERVE_ONLY`, `MANAGED`; the only field that grants K9Ops management authority |
-| `lifecycle_state`    | `VARCHAR(24)`  | `NOT NULL DEFAULT 'ACTIVE'`       | Enum: `ACTIVE`, `INACTIVE`, `DECOMMISSIONED`; retained independently of discovery presence |
-| `secret_ref`         | `VARCHAR(512)` | `NULL`                            | Reference to SSH key / API token in `SecretsProvider`                                    |
-| `attributes_json`    | `JSONB`        | `NOT NULL DEFAULT '{}'`           | Typed attributes (e.g., `hostname`, `sshPort`, `sshUser`, `osDistro`, `imageRef`, `url`) |
-| `health_status`      | `VARCHAR(16)`  | `NOT NULL DEFAULT 'UNKNOWN'`      | Resource enum: `HEALTHY`, `DEGRADED`, `CRITICAL`, `UNREACHABLE`, `UNKNOWN`               |
-| `security_status`    | `VARCHAR(24)`  | `NOT NULL DEFAULT 'UNKNOWN'`      | Enum: `CLEAN`, `VULNERABLE`, `UNKNOWN`                                                   |
-| `maintenance_status` | `VARCHAR(24)`  | `NOT NULL DEFAULT 'UNKNOWN'`      | MVP enum: `UP_TO_DATE`, `OUTDATED`, `UNKNOWN`; Phase 2 adds `PENDING_MAINTENANCE`        |
-| `last_observed_at`   | `TIMESTAMPTZ`  | `NULL`                            | Timestamp of latest completed check or discovery                                         |
-| `created_at`         | `TIMESTAMPTZ`  | `NOT NULL`                        | Creation timestamp (UTC)                                                                 |
-| `updated_at`         | `TIMESTAMPTZ`  | `NOT NULL`                        | Last update timestamp (UTC)                                                              |
-| `version`            | `INTEGER`      | `NOT NULL DEFAULT 0`              | Optimistic lock version                                                                  |
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 canonical internal ID |
+| `canonical_key` | `VARCHAR(255)` | `NOT NULL, UNIQUE` | Deterministic reconciliation key (see Section 5) |
+| `type` | `VARCHAR(32)` | `NOT NULL` | Enum per §4; includes Kubernetes and Docker types |
+| `category` | `VARCHAR(32)` | `NOT NULL` | Enum: `PHYSICAL`, `VIRTUAL`, `RUNTIME`, `APPLICATION`, `DATA`, `EXTERNAL`, `CONCEPTUAL` |
+| `name` | `VARCHAR(150)` | `NOT NULL` | Human-readable label |
+| `owner_label` | `VARCHAR(150)` | `NULL` | Administrative owner/team label; descriptive only, NOT an RBAC binding or management authority (`DOMAIN-MODEL.md` §6) |
+| `management_mode` | `VARCHAR(24)` | `NOT NULL DEFAULT 'OBSERVE_ONLY'` | Enum: `OBSERVE_ONLY`, `MANAGED`; the only field that grants K9Ops management authority |
+| `lifecycle_state` | `VARCHAR(24)` | `NOT NULL DEFAULT 'ACTIVE'` | Enum: `ACTIVE`, `INACTIVE`, `DECOMMISSIONED`; retained independently of discovery presence |
+| `secret_ref` | `VARCHAR(512)` | `NULL` | Reference to SSH key / API token in `SecretsProvider` |
+| `reporting_interval_seconds` | `INTEGER` | `NULL, CHECK (reporting_interval_seconds >= 30)` | Expected push-reporting cadence for this resource; used only when it is observed through a `PUSH_REPORTED` Environment (§6.1) |
+| `attributes_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Typed attributes (e.g., `hostname`, `sshPort`, `sshUser`, `osDistro`, `imageRef`, `url`, `nodeKind`) |
+| `health_status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'UNKNOWN'` | Resource enum: `HEALTHY`, `DEGRADED`, `CRITICAL`, `UNREACHABLE`, `UNKNOWN` |
+| `security_status` | `VARCHAR(24)` | `NOT NULL DEFAULT 'UNKNOWN'` | Enum: `CLEAN`, `VULNERABLE`, `UNKNOWN`; cached aggregate over `resource_findings` (§3.13) |
+| `maintenance_status` | `VARCHAR(24)` | `NOT NULL DEFAULT 'UNKNOWN'` | MVP enum: `UP_TO_DATE`, `OUTDATED`, `UNKNOWN`; cached aggregate over `resource_findings` (§3.13); Phase 2 adds `PENDING_MAINTENANCE` |
+| `last_observed_at` | `TIMESTAMPTZ` | `NULL` | Timestamp of latest completed check or discovery |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Creation timestamp (UTC) |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Last update timestamp (UTC) |
+| `version` | `INTEGER` | `NOT NULL DEFAULT 0` | Optimistic lock version |
+
+`security_status` and `maintenance_status` are **cached aggregates** derived from
+`resource_findings` (§3.13, §6.2) so that Environment and Herd roll-up stays a single-row read.
+They MUST NOT be written directly; only the findings reconciliation path may update them.
 
 ### 3.8 `resource_identifiers`
 
 External identifiers and aliases used to reconcile observations with a canonical resource.
 Identifier values MUST NOT contain credentials or other secrets.
 
-| Column               | Type           | Constraints                                                    | Description |
-| -------------------- | -------------- | -------------------------------------------------------------- | ----------- |
-| `id`                 | `UUID`         | `PK`                                                           | UUIDv7 identifier |
-| `resource_id`        | `UUID`         | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT`             | Canonical resource |
-| `provider`           | `VARCHAR(64)`  | `NOT NULL`                                                     | Source system or identifier namespace |
-| `identifier_type`    | `VARCHAR(48)`  | `NOT NULL`                                                     | Type such as machine ID, SSH host-key fingerprint, or provider ID |
-| `identifier_value`   | `VARCHAR(512)` | `NOT NULL`                                                     | Normalized non-secret identifier |
-| `verification_state` | `VARCHAR(16)`  | `NOT NULL DEFAULT 'CANDIDATE'`                                 | Enum: `CANDIDATE`, `VERIFIED`, `RETIRED` |
-| `first_seen_at`      | `TIMESTAMPTZ`  | `NOT NULL`                                                     | First discovery time |
-| `last_seen_at`       | `TIMESTAMPTZ`  | `NOT NULL`                                                     | Most recent discovery time |
-| `verified_at`        | `TIMESTAMPTZ`  | `NULL`                                                         | Explicit verification time |
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 identifier |
+| `resource_id` | `UUID` | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT` | Canonical resource |
+| `provider` | `VARCHAR(64)` | `NOT NULL` | Source system or identifier namespace |
+| `identifier_type` | `VARCHAR(48)` | `NOT NULL` | Type such as machine ID, SSH host-key fingerprint, or provider ID |
+| `identifier_value` | `VARCHAR(512)` | `NOT NULL` | Normalized non-secret identifier |
+| `verification_state` | `VARCHAR(16)` | `NOT NULL DEFAULT 'CANDIDATE'` | Enum: `CANDIDATE`, `VERIFIED`, `RETIRED` |
+| `first_seen_at` | `TIMESTAMPTZ` | `NOT NULL` | First discovery time |
+| `last_seen_at` | `TIMESTAMPTZ` | `NOT NULL` | Most recent discovery time |
+| `verified_at` | `TIMESTAMPTZ` | `NULL` | Explicit verification time |
 
 **Constraints:** `UNIQUE (resource_id, provider, identifier_type, identifier_value)`.
 Only `VERIFIED` identifiers are globally unique; enforce this with a partial unique index on
@@ -258,39 +284,47 @@ Conflicting candidates MUST be reviewed and MUST NOT automatically merge resourc
 Metadata mapping a canonical resource to telemetry held in a dedicated observability backend.
 K9Ops stores no high-volume metric, log, or trace payloads in this table.
 
-| Column                    | Type           | Constraints                                                | Description |
-| ------------------------- | -------------- | ---------------------------------------------------------- | ----------- |
-| `id`                      | `UUID`         | `PK`                                                       | UUIDv7 identifier |
-| `resource_id`             | `UUID`         | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT`        | Resource represented by the backend data |
-| `signal_type`             | `VARCHAR(16)`  | `NOT NULL`                                                 | Enum: `METRICS`, `LOGS`, `TRACES` |
-| `backend_type`            | `VARCHAR(32)`  | `NOT NULL`                                                 | Backend family or protocol |
-| `backend_ref`             | `VARCHAR(512)` | `NOT NULL`                                                 | Opaque stream, index, tenant, or query reference |
-| `resource_selector_json`  | `JSONB`        | `NOT NULL DEFAULT '{}'`                                    | Backend labels/attributes used to correlate data to this resource |
-| `connection_secret_ref`   | `VARCHAR(512)` | `NULL`                                                     | Secret-provider reference for backend access credentials |
-| `enabled`                 | `BOOLEAN`      | `NOT NULL DEFAULT TRUE`                                    | Whether this source is available to authorized queries |
-| `last_successful_query_at`| `TIMESTAMPTZ`  | `NULL`                                                     | Most recent successful backend query |
-| `created_at`              | `TIMESTAMPTZ`  | `NOT NULL`                                                 | Creation timestamp (UTC) |
-| `updated_at`              | `TIMESTAMPTZ`  | `NOT NULL`                                                 | Last update timestamp (UTC) |
-| `version`                 | `INTEGER`      | `NOT NULL DEFAULT 0`                                       | Optimistic lock version |
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 identifier |
+| `resource_id` | `UUID` | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT` | Resource represented by the backend data |
+| `signal_type` | `VARCHAR(16)` | `NOT NULL` | Enum: `METRICS`, `LOGS`, `TRACES` |
+| `backend_type` | `VARCHAR(32)` | `NOT NULL` | Backend family or protocol |
+| `backend_ref` | `VARCHAR(512)` | `NOT NULL` | Opaque stream, index, tenant, or query reference |
+| `resource_selector_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Backend labels/attributes used to correlate data to this resource |
+| `connection_secret_ref` | `VARCHAR(512)` | `NULL` | Secret-provider reference for backend access credentials |
+| `enabled` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Whether this source is available to authorized queries |
+| `last_successful_query_at` | `TIMESTAMPTZ` | `NULL` | Most recent successful backend query |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Creation timestamp (UTC) |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Last update timestamp (UTC) |
+| `version` | `INTEGER` | `NOT NULL DEFAULT 0` | Optimistic lock version |
 
 **Constraints:** `UNIQUE (resource_id, signal_type, backend_type, backend_ref)`.
 The backend owns metric/log/trace retention and deletion; K9Ops MUST display the configured
 effective retention for each source and MUST NOT imply that data is available beyond it.
 
+**Open question (blocking for §10.2 of the domain model):** the domain model requires K9Ops to
+display each source's *effective retention*. This document does not yet persist it. Two options
+remain to be decided: (a) query the backend live (Prometheus
+`--storage.tsdb.retention.time`, OpenSearch index settings, etc.) and cache in memory; or (b)
+add a `retention_policy_json` column to this table as operator-declared metadata. Until the
+decision is made, retention MUST be surfaced from a live query and labelled "as reported by the
+backend". See §15.
+
 ### 3.10 `herd_resources`
 
 Many-to-many membership linking canonical resources to operational Herds and specific Environments without duplication.
 
-| Column                | Type          | Constraints                                           | Description                                                                          |
-| --------------------- | ------------- | ----------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `id`                  | `UUID`        | `PK`                                                  | UUIDv7 membership identifier                                                         |
-| `herd_id`             | `UUID`        | `NOT NULL, FK -> herds(id) ON DELETE CASCADE`         | Target Herd                                                                          |
-| `herd_environment_id` | `UUID`        | `NULL`                                                | Specific Environment scope (`NULL` means shared across all environments of the Herd) |
-| `resource_id`         | `UUID`        | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT`    | Canonical Resource                                                                   |
-| `role_in_herd`        | `VARCHAR(24)` | `NOT NULL DEFAULT 'PRIMARY'`                          | Enum: `PRIMARY`, `DEPENDENCY`, `SHARED_INFRA`                                        |
-| `criticality`         | `VARCHAR(16)` | `NOT NULL DEFAULT 'CRITICAL'`                         | Enum: `CRITICAL`, `IMPORTANT`, `OPTIONAL`                                            |
-| `active`              | `BOOLEAN`     | `NOT NULL DEFAULT TRUE`                               | Set to `FALSE` when an ephemeral environment is archived                             |
-| `added_at`            | `TIMESTAMPTZ` | `NOT NULL`                                            | Association timestamp (UTC)                                                          |
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 membership identifier |
+| `herd_id` | `UUID` | `NOT NULL, FK -> herds(id) ON DELETE CASCADE` | Target Herd |
+| `herd_environment_id` | `UUID` | `NULL` | Specific Environment scope (`NULL` means shared across all environments of the Herd) |
+| `resource_id` | `UUID` | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT` | Canonical Resource |
+| `role_in_herd` | `VARCHAR(24)` | `NOT NULL DEFAULT 'PRIMARY'` | Enum: `PRIMARY`, `DEPENDENCY`, `SHARED_INFRA` |
+| `criticality` | `VARCHAR(16)` | `NOT NULL DEFAULT 'CRITICAL'` | Enum: `CRITICAL`, `IMPORTANT`, `OPTIONAL` (`DOMAIN-MODEL.md` §3.5) |
+| `active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Set to `FALSE` when an ephemeral environment is archived |
+| `added_at` | `TIMESTAMPTZ` | `NOT NULL` | Association timestamp (UTC) |
 
 **Constraints:**
 
@@ -298,20 +332,21 @@ Many-to-many membership linking canonical resources to operational Herds and spe
 - `FOREIGN KEY (herd_environment_id, herd_id) REFERENCES herd_environments (id, herd_id) ON DELETE CASCADE`
   - This composite foreign key ensures an Environment belongs to the membership's Herd.
   - Its default `MATCH SIMPLE` behavior skips the check when `herd_environment_id` is `NULL`; the separate non-null `herd_id` foreign key still validates the Herd-wide membership.
+- Archiving an ephemeral Environment MUST set `active = FALSE` on its bindings rather than physically deleting them (`DOMAIN-MODEL.md` §3.2). Application logic MUST perform this transition; it is not left to the `ON DELETE CASCADE` path, which is reserved for controlled Environment deletion.
 
 ### 3.11 `resource_relationships`
 
 Directed graph edges between canonical resources (`DOMAIN-MODEL.md` §5).
 
-| Column               | Type          | Constraints                                       | Description                                                                          |
-| -------------------- | ------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `id`                 | `UUID`        | `PK`                                              | UUIDv7 identifier                                                                    |
-| `source_resource_id` | `UUID`        | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT` | Origin resource                                                                      |
-| `target_resource_id` | `UUID`        | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT` | Destination resource                                                                 |
-| `relationship_type`  | `VARCHAR(32)` | `NOT NULL`                                        | MVP enum: `HOSTS`, `RUNS`, `CONTAINS`, `DEPENDS_ON`, `ROUTES_TO`, `BACKS`, `REALIZED_BY`; Phase 2 adds `DEPLOYED_ON`, `COMMUNICATES_WITH`, `EXPOSES` (§11) |
-| `provenance`         | `VARCHAR(24)` | `NOT NULL DEFAULT 'MANUAL'`                       | Enum: `MANUAL`, `DISCOVERED`, `INFERRED`                                             |
-| `metadata_json`      | `JSONB`       | `NOT NULL DEFAULT '{}'`                           | Edge metadata (ports, protocol, notes)                                               |
-| `created_at`         | `TIMESTAMPTZ` | `NOT NULL`                                        | Creation timestamp (UTC)                                                             |
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 identifier |
+| `source_resource_id` | `UUID` | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT` | Origin resource |
+| `target_resource_id` | `UUID` | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT` | Destination resource |
+| `relationship_type` | `VARCHAR(32)` | `NOT NULL` | MVP enum: `HOSTS`, `RUNS`, `CONTAINS`, `DEPENDS_ON`, `ROUTES_TO`, `BACKS`, `REALIZED_BY`; Phase 2 adds `DEPLOYED_ON`, `COMMUNICATES_WITH`, `EXPOSES` (§11) |
+| `provenance` | `VARCHAR(24)` | `NOT NULL DEFAULT 'MANUAL'` | Enum: `MANUAL`, `DISCOVERED`, `INFERRED` |
+| `metadata_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Edge metadata (ports, protocol, notes) |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Creation timestamp (UTC) |
 
 **Constraints:**
 
@@ -333,65 +368,124 @@ distinct concepts; `check_results` is the persisted execution outcome.
 
 #### `checks`
 
-| Column             | Type          | Constraints                                            | Description                                                                                                        |
-| ------------------ | ------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `id`               | `UUID`        | `PK`                                                   | UUIDv7 identifier                                                                                                  |
-| `resource_id`      | `UUID`        | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT`     | Observed resource                                                                                                  |
-| `check_type`       | `VARCHAR(32)` | `NOT NULL`                                             | Enum: `SSH_HOST_HEALTH`, `APT_SECURITY_UPDATES`, `SYSTEMD_UNIT_STATUS`, `DOCKER_CONTAINER_STATUS`, `HTTP_ENDPOINT` |
-| `config_json`      | `JSONB`       | `NOT NULL DEFAULT '{}'`                                | Check parameters (e.g., `unitName`, `expectedStatus`, `timeoutMs`)                                                 |
-| `interval_seconds` | `INTEGER`     | `NOT NULL DEFAULT 300, CHECK (interval_seconds >= 30)` | Polling cadence                                                                                                    |
-| `enabled`          | `BOOLEAN`     | `NOT NULL DEFAULT TRUE`                                | Active toggle                                                                                                      |
-| `created_at`       | `TIMESTAMPTZ` | `NOT NULL`                                             | Creation timestamp (UTC)                                                                                           |
-| `updated_at`       | `TIMESTAMPTZ` | `NOT NULL`                                             | Last update timestamp (UTC)                                                                                        |
-| `version`          | `INTEGER`     | `NOT NULL DEFAULT 0`                                   | Optimistic lock version                                                                                            |
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 identifier |
+| `resource_id` | `UUID` | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT` | Observed resource |
+| `check_type` | `VARCHAR(32)` | `NOT NULL` | Enum: `SSH_HOST_HEALTH`, `APT_SECURITY_UPDATES`, `SYSTEMD_UNIT_STATUS`, `DOCKER_CONTAINER_STATUS`, `HTTP_ENDPOINT`, `DB_CONNECTIVITY` |
+| `config_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Check parameters (e.g., `unitName`, `expectedStatus`, `timeoutMs`, `engine`, `host`, `port`, `database`, `secretRef`) |
+| `interval_seconds` | `INTEGER` | `NOT NULL DEFAULT 300, CHECK (interval_seconds >= 30)` | Polling cadence |
+| `enabled` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Active toggle |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Creation timestamp (UTC) |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Last update timestamp (UTC) |
+| `version` | `INTEGER` | `NOT NULL DEFAULT 0` | Optimistic lock version |
+
+`DB_CONNECTIVITY` applies to `DATABASE` resources. `config_json` carries `engine`, `host`,
+`port`, `database` and a `secretRef` URI. Raw credentials MUST NOT appear in `config_json`;
+only an opaque secret-provider reference is permitted (§1).
+
+Additional check types are added incrementally; each new type must declare in this document
+whether it is a **health check** (contributes to `health_status` per §6.2 rule 1) or an
+**informational check** (contributes only to findings or metrics).
 
 #### `check_results`
 
-| Column         | Type           | Constraints                                    | Description                                                                                |
-| -------------- | -------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `id`           | `UUID`         | `PK`                                           | UUIDv7 identifier                                                                          |
-| `check_id`     | `UUID`         | `NOT NULL, FK -> checks(id) ON DELETE CASCADE` | Parent check                                                                               |
-| `observed_at`  | `TIMESTAMPTZ`  | `NOT NULL`                                     | Execution completion time (UTC)                                                            |
-| `status`       | `VARCHAR(16)`  | `NOT NULL`                                     | Enum: `PASS`, `WARN`, `FAIL`, `ERROR`, `UNREACHABLE`, `SKIPPED`; normalises to the domain-model result statuses per §8 |
-| `summary`      | `VARCHAR(500)` | `NOT NULL`                                     | Concise human-readable finding                                                             |
-| `metrics_json` | `JSONB`        | `NOT NULL DEFAULT '{}'`                        | Structured metrics (e.g., `cpuLoad1m`, `diskUsedPct`, `securityUpdatesCount`, `latencyMs`) |
-| `raw_excerpt`  | `TEXT`         | `NULL`                                         | Bounded, secret-redacted diagnostic output (max 4 KB)                                      |
-| `execution_location` | `VARCHAR(32)` | `NOT NULL DEFAULT 'CONTROL_PLANE'`        | Where the check ran: `CONTROL_PLANE`, `LOCAL_COLLECTOR`, `REMOTE_PROBE`, `EXTERNAL_ENDPOINT` (`DOMAIN-MODEL.md` §8.3, §8.5) |
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 identifier |
+| `check_id` | `UUID` | `NOT NULL, FK -> checks(id) ON DELETE CASCADE` | Parent check |
+| `observed_at` | `TIMESTAMPTZ` | `NOT NULL` | Execution completion time (UTC) |
+| `duration_ms` | `INTEGER` | `NULL, CHECK (duration_ms >= 0)` | Wall-clock execution duration. `NULL` for results that never started (`SKIPPED`) or could not measure (`ERROR` before timing) |
+| `status` | `VARCHAR(16)` | `NOT NULL` | Enum: `PASS`, `WARN`, `FAIL`, `ERROR`, `UNREACHABLE`, `SKIPPED`; normalises to the domain-model result statuses per §8 |
+| `summary` | `VARCHAR(500)` | `NOT NULL` | Concise human-readable finding |
+| `metrics_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Structured metrics (e.g., `cpuLoad1m`, `diskUsedPct`, `securityUpdatesCount`, `latencyMs`) |
+| `raw_excerpt` | `TEXT` | `NULL` | Bounded, secret-redacted diagnostic output (max 4 KB) |
+| `execution_location` | `VARCHAR(32)` | `NOT NULL DEFAULT 'CONTROL_PLANE'` | Where the check ran: `CONTROL_PLANE`, `LOCAL_COLLECTOR`, `REMOTE_PROBE`, `EXTERNAL_ENDPOINT` (`DOMAIN-MODEL.md` §8.3, §8.5) |
 
 **Index:** `CREATE INDEX idx_check_results_check_observed ON check_results (check_id, observed_at DESC);`
 
-### 3.13 `maintenance_operations` (Phase 2+; not in the MVP)
+### 3.13 `resource_findings`
+
+Normalized, per-item security and maintenance findings. A resource may hold multiple concurrent
+findings of different severity, relevance and remediation state (`DOMAIN-MODEL.md` §11). Raw
+aggregate counts remain available in `check_results.metrics_json`; this table is the durable,
+per-item record used for prioritisation and retention.
+
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 identifier |
+| `resource_id` | `UUID` | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT` | Affected canonical resource |
+| `dimension` | `VARCHAR(16)` | `NOT NULL` | Enum: `SECURITY`, `MAINTENANCE` |
+| `kind` | `VARCHAR(48)` | `NOT NULL` | Enum: `OS_SECURITY_UPDATE`, `OS_UPDATE`, `VULNERABILITY`, `OUTDATED_VERSION`, `EXPIRING_CERTIFICATE`, `CONFIG_DRIFT`, `UNSUPPORTED_SOFTWARE` |
+| `severity` | `VARCHAR(16)` | `NOT NULL DEFAULT 'MEDIUM'` | Enum: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO` |
+| `status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'OPEN'` | Enum: `OPEN`, `RESOLVED`, `DISMISSED`, `SUPERSEDED` |
+| `dedup_key` | `VARCHAR(255)` | `NOT NULL` | Stable key so re-discovery updates a finding instead of duplicating it (e.g. `pkg:openssl:CVE-2024-XXXX`) |
+| `source_check_id` | `UUID` | `FK -> checks(id) ON DELETE SET NULL, NULL` | Check that produced the finding |
+| `source_result_id` | `UUID` | `FK -> check_results(id) ON DELETE SET NULL, NULL` | Result that first produced or last confirmed it |
+| `first_seen_at` | `TIMESTAMPTZ` | `NOT NULL` | First detection |
+| `last_seen_at` | `TIMESTAMPTZ` | `NOT NULL` | Most recent confirmation |
+| `resolved_at` | `TIMESTAMPTZ` | `NULL` | Set when `status` leaves `OPEN` |
+| `details_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Finding detail, remediation hint, external references. Secret-redacted before insert |
+| `version` | `INTEGER` | `NOT NULL DEFAULT 0` | Optimistic lock version |
+
+**Constraints:**
+
+- Partial unique index: `CREATE UNIQUE INDEX uq_resource_findings_open_dedup ON resource_findings (resource_id, dimension, dedup_key) WHERE status = 'OPEN';`
+  A resolved finding does not block a re-occurrence; the new occurrence creates a new row so
+  that history is preserved.
+- `CHECK ((status = 'OPEN' AND resolved_at IS NULL) OR (status <> 'OPEN' AND resolved_at IS NOT NULL))`
+- `CHECK (last_seen_at >= first_seen_at)`
+
+**Discard mechanism (bounded growth):**
+
+1. **Stale auto-resolution.** A scheduled reconciliation marks any `OPEN` finding whose
+   `last_seen_at` is older than `system_settings.finding_stale_after_seconds` as `RESOLVED`
+   with `resolved_at = now()`, emitting `RESOURCE_FINDING_CHANGED`.
+2. **Retention purge.** A separately authorised retention procedure deletes non-`OPEN` findings
+   whose `resolved_at` is older than `system_settings.finding_retention_days`, emitting
+   `FINDINGS_RETENTION_PURGED` with the purged date range and row count — the same pattern as
+   the audit-retention procedure (§3.3). The application role MUST NOT have that role or
+   invoke its procedure.
+3. **Dismissal.** An authorised user may transition a finding to `DISMISSED` (e.g. accepted
+   risk); dismissed findings follow the same retention path.
+
+**Indexes:**
+
+- `CREATE INDEX idx_resource_findings_resource_status ON resource_findings (resource_id, status);`
+- `CREATE INDEX idx_resource_findings_last_seen ON resource_findings (last_seen_at) WHERE status = 'OPEN';`
+
+### 3.14 `maintenance_operations` (Phase 2+; not in the MVP)
 
 Future human-controlled, allowlisted infrastructure mutations (`constitution.md` Principle III & IV).
 
-| Column                      | Type          | Constraints                                                         | Description                                                                                                 |
-| --------------------------- | ------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `id`                        | `UUID`        | `PK`                                                                | UUIDv7 identifier                                                                                           |
-| `herd_id`                   | `UUID`        | `FK -> herds(id) ON DELETE SET NULL, NULL`                          | Optional Herd context                                                                                       |
-| `herd_environment_id`       | `UUID`        | `NULL`                                                              | Target Environment; when set, `herd_id` is required and must match its owner                               |
-| `target_resource_id`        | `UUID`        | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT`                  | Target resource (must have `management_mode = 'MANAGED'`)                                                   |
-| `operation_type`            | `VARCHAR(48)` | `NOT NULL`                                                          | Allowlisted Enum: `INSPECT_PACKAGES`, `APPLY_SECURITY_UPDATES`, `RESTART_SYSTEMD_UNIT`, `RESTART_CONTAINER` |
-| `parameters_json`           | `JSONB`       | `NOT NULL DEFAULT '{}'`                                             | Strictly schema-validated parameters (no arbitrary shell commands)                                          |
-| `idempotency_key`           | `VARCHAR(128)` | `NOT NULL, UNIQUE`                                                  | Client-generated key; same key and payload returns the existing operation, changed payload is rejected     |
-| `rollback_plan_json`        | `JSONB`       | `NULL`                                                              | Typed, validated compensating action; never arbitrary shell input                                           |
-| `validated_by_operation_id` | `UUID`        | `FK -> maintenance_operations(id) ON DELETE SET NULL, NULL`         | Optional link to a prior `SUCCEEDED` operation in `STAGING` proving pre-production validation               |
-| `status`                    | `VARCHAR(24)` | `NOT NULL`                                                          | Enum: `REQUESTED`, `APPROVED`, `EXECUTING`, `VERIFYING`, `ROLLING_BACK`, `SUCCEEDED`, `FAILED`, `ROLLED_BACK`, `REJECTED`, `CANCELLED` |
-| `requested_by_user_id`      | `UUID`        | `NOT NULL, FK -> users(id)`                                         | Actor who requested the operation                                                                           |
-| `requested_at`              | `TIMESTAMPTZ` | `NOT NULL`                                                          | Request timestamp (UTC)                                                                                     |
-| `approved_by_user_id`       | `UUID`        | `FK -> users(id), NULL`                                             | Actor who approved the operation                                                                            |
-| `approved_at`               | `TIMESTAMPTZ` | `NULL`                                                              | Approval timestamp (UTC)                                                                                    |
-| `self_approved`             | `BOOLEAN`     | `NOT NULL DEFAULT FALSE`                                            | `TRUE` only if approved by requester under `single_operator_mode`                                           |
-| `timeout_seconds`           | `INTEGER`     | `NOT NULL DEFAULT 300, CHECK (timeout_seconds BETWEEN 10 AND 3600)` | Hard execution timeout                                                                                      |
-| `started_at`                | `TIMESTAMPTZ` | `NULL`                                                              | Execution start timestamp (UTC)                                                                             |
-| `finished_at`               | `TIMESTAMPTZ` | `NULL`                                                              | Execution completion timestamp (UTC)                                                                        |
-| `rollback_started_at`       | `TIMESTAMPTZ` | `NULL`                                                              | Rollback start timestamp (UTC)                                                                              |
-| `rollback_finished_at`      | `TIMESTAMPTZ` | `NULL`                                                              | Rollback completion timestamp (UTC)                                                                         |
-| `verification_status`       | `VARCHAR(16)` | `NOT NULL DEFAULT 'PENDING'`                                        | Enum: `PENDING`, `PASSED`, `FAILED`, `SKIPPED`                                                              |
-| `execution_log_redacted`    | `TEXT`        | `NULL`                                                              | Secret-redacted execution output                                                                            |
-| `rollback_log_redacted`     | `TEXT`        | `NULL`                                                              | Secret-redacted rollback output                                                                             |
-| `failure_reason`            | `TEXT`        | `NULL`                                                              | Diagnostic failure or abort reason                                                                          |
-| `rollback_failure_reason`   | `TEXT`        | `NULL`                                                              | Diagnostic failure or abort reason for rollback                                                             |
-| `version`                   | `INTEGER`     | `NOT NULL DEFAULT 0`                                                | Optimistic lock version                                                                                     |
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 identifier |
+| `herd_id` | `UUID` | `FK -> herds(id) ON DELETE SET NULL, NULL` | Optional Herd context |
+| `herd_environment_id` | `UUID` | `NULL` | Target Environment; when set, `herd_id` is required and must match its owner |
+| `target_resource_id` | `UUID` | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT` | Target resource (must have `management_mode = 'MANAGED'`) |
+| `operation_type` | `VARCHAR(48)` | `NOT NULL` | Allowlisted Enum: `INSPECT_PACKAGES`, `APPLY_SECURITY_UPDATES`, `RESTART_SYSTEMD_UNIT`, `RESTART_CONTAINER` |
+| `parameters_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Strictly schema-validated parameters (no arbitrary shell commands) |
+| `idempotency_key` | `VARCHAR(128)` | `NOT NULL, UNIQUE` | Client-generated key; same key and payload returns the existing operation, changed payload is rejected |
+| `rollback_plan_json` | `JSONB` | `NULL` | Typed, validated compensating action; never arbitrary shell input |
+| `validated_by_operation_id` | `UUID` | `FK -> maintenance_operations(id) ON DELETE SET NULL, NULL` | Optional link to a prior `SUCCEEDED` operation in `STAGING` proving pre-production validation |
+| `status` | `VARCHAR(24)` | `NOT NULL` | Enum: `REQUESTED`, `APPROVED`, `EXECUTING`, `VERIFYING`, `ROLLING_BACK`, `SUCCEEDED`, `FAILED`, `ROLLED_BACK`, `REJECTED`, `CANCELLED` |
+| `requested_by_user_id` | `UUID` | `NOT NULL, FK -> users(id)` | Actor who requested the operation |
+| `requested_at` | `TIMESTAMPTZ` | `NOT NULL` | Request timestamp (UTC) |
+| `approved_by_user_id` | `UUID` | `FK -> users(id), NULL` | Actor who approved the operation |
+| `approved_at` | `TIMESTAMPTZ` | `NULL` | Approval timestamp (UTC) |
+| `self_approved` | `BOOLEAN` | `NOT NULL DEFAULT FALSE` | `TRUE` only if approved by requester under `single_operator_mode` |
+| `timeout_seconds` | `INTEGER` | `NOT NULL DEFAULT 300, CHECK (timeout_seconds BETWEEN 10 AND 3600)` | Hard execution timeout |
+| `started_at` | `TIMESTAMPTZ` | `NULL` | Execution start timestamp (UTC) |
+| `finished_at` | `TIMESTAMPTZ` | `NULL` | Execution completion timestamp (UTC) |
+| `rollback_started_at` | `TIMESTAMPTZ` | `NULL` | Rollback start timestamp (UTC) |
+| `rollback_finished_at` | `TIMESTAMPTZ` | `NULL` | Rollback completion timestamp (UTC) |
+| `verification_status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'PENDING'` | Enum: `PENDING`, `PASSED`, `FAILED`, `SKIPPED` |
+| `execution_log_redacted` | `TEXT` | `NULL` | Secret-redacted execution output |
+| `rollback_log_redacted` | `TEXT` | `NULL` | Secret-redacted rollback output |
+| `failure_reason` | `TEXT` | `NULL` | Diagnostic failure or abort reason |
+| `rollback_failure_reason` | `TEXT` | `NULL` | Diagnostic failure or abort reason for rollback |
+| `version` | `INTEGER` | `NOT NULL DEFAULT 0` | Optimistic lock version |
 
 **Constraints:**
 
@@ -437,25 +531,27 @@ Future human-controlled, allowlisted infrastructure mutations (`constitution.md`
 
 - **`ReachabilityMode`**:
   - `DIRECT_REACHABLE`: K9Ops actively probes the environment over the network (SSH/HTTP/exporters).
-
   - `UNREACHABLE_LOCAL`: Environment resides on an isolated/local workstation unreachable from K9Ops; active network probes are skipped cleanly without triggering failure alerts.
-
   - `PUSH_REPORTED`: Environment submits status asynchronously rather than accepting inbound probes.
 
 - **`EnvironmentLifecycleState`**: `ACTIVE`, `ARCHIVED`.
 
-- **`ResourceType`**:
-  - `HOST` -> category `PHYSICAL` or `VIRTUAL`
+- **`ResourceType`** (with category mapping):
 
-  - `CONTAINER` -> category `RUNTIME`
-
-  - `SERVICE` -> category `APPLICATION`
-
-  - `DATABASE` -> category `DATA`
-
-  - `EXTERNAL_ENDPOINT` -> category `EXTERNAL`
-
-  - `CONCEPTUAL` -> category `CONCEPTUAL`
+  | Type | Category | Notes |
+  | ---- | -------- | ----- |
+  | `HOST` | `PHYSICAL` or `VIRTUAL` | Bare-metal or virtual server |
+  | `CONTAINER` | `RUNTIME` | Docker/Podman/OCI container instance (non-Kubernetes) |
+  | `SERVICE` | `APPLICATION` | Systemd unit, process, or application service |
+  | `DATABASE` | `DATA` | Database engine instance |
+  | `EXTERNAL_ENDPOINT` | `EXTERNAL` | SaaS, API, or third-party endpoint |
+  | `CONCEPTUAL` | `CONCEPTUAL` | Logical component pending implementation |
+  | `K8S_CLUSTER` | `VIRTUAL` | Logical Kubernetes cluster (API server + nodes) |
+  | `K8S_NODE` | `VIRTUAL` | Kubernetes node; carry underlying nature in `attributes_json.nodeKind` (`physical` / `virtual`) |
+  | `K8S_NAMESPACE` | `RUNTIME` | Namespace isolation boundary within a cluster |
+  | `K8S_WORKLOAD` | `RUNTIME` | Deployment, StatefulSet, DaemonSet, Job, CronJob — the **logical** Kubernetes service |
+  | `K8S_POD` | `RUNTIME` | Ephemeral runtime instance; subject to §5 ephemeral policy |
+  | `DOCKER_ENGINE` | `RUNTIME` | Container host runtime (Docker daemon) |
 
 - **`ResourceLifecycleState`**:
   - `ACTIVE`: in service and eligible for ordinary inventory and observation.
@@ -468,9 +564,19 @@ Future human-controlled, allowlisted infrastructure mutations (`constitution.md`
 
 - **`AggregateHealthStatus`**: `HEALTHY`, `DEGRADED`, `CRITICAL`, `UNKNOWN`. Resource `UNREACHABLE` contributes as `UNKNOWN` to Environment and Herd roll-ups.
 
+- **`Criticality`** (`herd_resources.criticality`; `DOMAIN-MODEL.md` §3.5): `CRITICAL`, `IMPORTANT`, `OPTIONAL`.
+
 - **`SecurityStatus`**: `CLEAN`, `VULNERABLE`, `UNKNOWN`. Non-security updates affect `MaintenanceStatus`, not security status.
 
 - **`MaintenanceStatus`**: MVP values are `UP_TO_DATE`, `OUTDATED`, `UNKNOWN`; Phase 2 adds `PENDING_MAINTENANCE`.
+
+- **`FindingDimension`**: `SECURITY`, `MAINTENANCE`.
+
+- **`FindingKind`**: `OS_SECURITY_UPDATE`, `OS_UPDATE`, `VULNERABILITY`, `OUTDATED_VERSION`, `EXPIRING_CERTIFICATE`, `CONFIG_DRIFT`, `UNSUPPORTED_SOFTWARE`.
+
+- **`FindingSeverity`** (`DOMAIN-MODEL.md` §11): `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`. Independent of `ResourceHealthStatus` and notification severity.
+
+- **`FindingStatus`**: `OPEN`, `RESOLVED`, `DISMISSED`, `SUPERSEDED`.
 
 - **`CheckResultStatus`**: `PASS`, `WARN`, `FAIL`, `ERROR`, `UNREACHABLE`, `SKIPPED`. Normalises to the domain-model result statuses `Passed`, `Warning`, `Failed`, `Unknown` per §8.
 
@@ -487,16 +593,32 @@ participate in automatic reconciliation; conflicting candidates require explicit
 MUST NOT merge resources automatically. A new hostname, machine ID, or host-key fingerprint
 can become an alias of the existing canonical resource after verification.
 
-Discovery absence alone MUST NOT delete a resource, its memberships, or its relationships, and MUST NOT mark it `DECOMMISSIONED`. It may make observation freshness stale, but MUST preserve `last_observed_at` as the last successful observation. Any lifecycle-state change requires an explicit, authorized action and an audit event with action `RESOURCE_LIFECYCLE_CHANGED`. Physical deletion is not an ordinary lifecycle transition and MUST be limited to a controlled retention or administrative procedure.
+Discovery absence alone MUST NOT delete a resource, its memberships, or its relationships, and MUST NOT mark it `DECOMMISSIONED`. It may make observation freshness stale, but MUST preserve `last_observed_at` as the last successful observation. Any lifecycle-state change requires an explicit, authorized action and an audit event with action `RESOURCE_LIFECYCLE_CHANGED`. Physical deletion is not an ordinary lifecycle transition and MUST be limited to a controlled retention or administrative procedure. The ephemeral-resource policy below is the only carve-out and is itself a controlled retention procedure.
 
-| Resource Type       | Canonical Key Format                                                                    | Example                                         | Reconciliation Behavior                                                                                                                |
-| ------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `HOST`              | `host:machine-id:{sha256_of_etc_machine_id}` (fallback `host:ssh-fp:{sha256_host_key}`) | `host:machine-id:9f86d081...`                   | Upserts existing host even if IP or DNS changes                                                                                        |
-| `CONTAINER`         | `container:{host_canonical_key}:{logical_service_name}`                                 | `container:host:machine-id:9f86...:prosite-web` | Uses Compose/Kamal service label so container recreation updates runtime ID in `attributes_json` without creating a duplicate resource |
-| `SERVICE`           | `service:{host_canonical_key}:{unit_or_process_name}`                                   | `service:host:machine-id:9f86...:nginx.service` | Matches systemd unit on canonical host                                                                                                 |
-| `DATABASE`          | `db:{host_canonical_key}:{engine}:{instance_or_db_name}`                                | `db:host:machine-id:9f86...:mysql:onlinetri`    | Unique per host + engine + database name                                                                                               |
-| `EXTERNAL_ENDPOINT` | `ext:{scheme}://{lowercase_host}:{port}{normalized_path}`                               | `ext:https://api.deepseek.com:443/`             | Shared across Herds/Environments without duplication                                                                                   |
-| `CONCEPTUAL`        | `concept:{uuid_or_user_slug}`                                                           | `concept:customer-portal`                       | Refined via `REALIZED_BY` edges                                                                                                        |
+| Resource Type | Canonical Key Format | Example | Reconciliation Behavior |
+|---|---|---|---|
+| `HOST` | `host:machine-id:{sha256_of_etc_machine_id}` (fallback `host:ssh-fp:{sha256_host_key}`) | `host:machine-id:9f86d081...` | Upserts existing host even if IP or DNS changes |
+| `CONTAINER` | `container:{host_canonical_key}:{logical_service_name}` | `container:host:machine-id:9f86...:prosite-web` | Uses Compose/Kamal service label so container recreation updates runtime ID in `attributes_json` without creating a duplicate resource |
+| `SERVICE` | `service:{host_canonical_key}:{unit_or_process_name}` | `service:host:machine-id:9f86...:nginx.service` | Matches systemd unit on canonical host |
+| `DATABASE` | `db:{host_canonical_key}:{engine}:{instance_or_db_name}` | `db:host:machine-id:9f86...:mysql:onlinetri` | Unique per host + engine + database name |
+| `EXTERNAL_ENDPOINT` | `ext:{scheme}://{lowercase_host}:{port}{normalized_path}` | `ext:https://api.deepseek.com:443/` | Shared across Herds/Environments without duplication |
+| `CONCEPTUAL` | `concept:{uuid_or_user_slug}` | `concept:customer-portal` | Refined via `REALIZED_BY` edges |
+| `K8S_CLUSTER` | `k8s:cluster:{sha256_of_cluster_uid}` (fallback `k8s:cluster:{api_server_url}`) | `k8s:cluster:9f86d081...` | Stable across API server re-addressing when UID is available |
+| `K8S_NODE` | `k8s:node:{cluster_canonical_key}:{node_uid}` | `k8s:node:k8s:cluster:9f86...:3f2e...` | Node re-registration with a new UID is a new node; the old one ages out via the ephemeral policy |
+| `K8S_NAMESPACE` | `k8s:ns:{cluster_canonical_key}:{namespace}` | `k8s:ns:k8s:cluster:9f86...:onlinetri` | Namespace re-creation with the same name is the same canonical resource |
+| `K8S_WORKLOAD` | `k8s:workload:{cluster_canonical_key}:{namespace}:{kind}:{name}` | `k8s:workload:k8s:cluster:9f86...:prosite:Deployment:web` | The **logical service**; survives pod churn |
+| `K8S_POD` | `k8s:pod:{cluster_canonical_key}:{namespace}:{pod_uid}` | `k8s:pod:k8s:cluster:9f86...:prosite:5c7b...` | Ephemeral runtime instance; subject to the policy below |
+| `DOCKER_ENGINE` | `docker:engine:{host_canonical_key}:{engine_id}` | `docker:engine:host:machine-id:9f86...:a1b2...` | One engine per host; engine reinstall with a new ID requires verification |
+
+**Ephemeral resource policy (`K8S_POD`, future ephemeral types).** Pods are runtime instances,
+not logical services; the logical service is the owning `K8S_WORKLOAD`. Pod absence from
+discovery does not immediately affect the workload's canonical identity. However, pods
+accumulate, so an explicit ephemeral-retention procedure — scoped to resource types declared
+ephemeral — physically deletes pods absent for longer than
+`system_settings.ephemeral_resource_retention_days` (default 7) and records
+`RESOURCE_LIFECYCLE_CHANGED` per deletion. This is the one carve-out from the
+"no auto-delete on discovery absence" rule and is limited to resource types explicitly declared
+ephemeral.
 
 ## 6. Health & Security Roll-Up Rules
 
@@ -510,51 +632,60 @@ Operational health, security status, and maintenance status remain strictly inde
 
 3. For an enabled check on an `ACTIVE`, `DIRECT_REACHABLE` resource, an absent latest result or a result older than `check.interval_seconds * 2` evaluates as `UNKNOWN` (missing or stale telemetry).
 
-4. For `PUSH_REPORTED` environments, a report is stale when it exceeds twice the reporting
-   interval declared by its source; stale telemetry evaluates as `UNKNOWN`. Unexpected failed
-   reachability checks use `UNREACHABLE`, distinct from `UNKNOWN`; intentionally unreachable
-   local environments remain `SKIPPED`/`UNKNOWN`.
+4. For `PUSH_REPORTED` environments, a report is stale when it exceeds twice the **resolved reporting interval**. Resolution order, first non-NULL wins:
+
+   1. `resources.reporting_interval_seconds`
+   2. `herd_environments.push_reporting_interval_seconds` for the `PUSH_REPORTED` Environment(s) through which the resource reports (if several, the **shortest** interval wins — the most conservative staleness test)
+   3. `herds.push_reporting_interval_seconds`
+   4. `system_settings.push_reporting_interval_seconds`
+   5. If no interval is resolvable, staleness is undeterminable and the resource evaluates as `UNKNOWN` (never `HEALTHY`).
+
+   Unexpected failed reachability checks still use `UNREACHABLE`; intentionally unreachable local Environments remain `SKIPPED`/`UNKNOWN`.
 
 ### 6.2 Resource Status Computation
 
 1. **`health_status`**:
    - No enabled checks or all latest checks `SKIPPED` -> `UNKNOWN`.
-
-   - Any health check (`SSH_HOST_HEALTH`, `SYSTEMD_UNIT_STATUS`, `DOCKER_CONTAINER_STATUS`, `HTTP_ENDPOINT`) is `FAIL` -> `CRITICAL`.
-
+   - Any health check (`SSH_HOST_HEALTH`, `SYSTEMD_UNIT_STATUS`, `DOCKER_CONTAINER_STATUS`, `HTTP_ENDPOINT`, `DB_CONNECTIVITY`) is `FAIL` -> `CRITICAL`.
    - Any health check is `WARN` -> `DEGRADED`.
-
    - If no check is `FAIL` or `WARN`, any health check is `UNREACHABLE` -> resource `health_status = 'UNREACHABLE'`.
-
    - Any health check is `ERROR`, `SKIPPED`, or stale -> `UNKNOWN` (unless another check is `CRITICAL`, `DEGRADED`, or `UNREACHABLE`).
-
    - All active non-skipped health checks are `PASS` -> `HEALTHY`.
 
-2. **`security_status` & `maintenance_status`** (driven by `APT_SECURITY_UPDATES`):
-   - If there is no current successful `APT_SECURITY_UPDATES` result, or the result is stale, `ERROR`, or `SKIPPED`, both statuses are `UNKNOWN`; missing update counts MUST NOT be treated as zero.
+2. **`security_status` & `maintenance_status`** are cached aggregates over `resource_findings`
+   (§3.13). Raw aggregate counts from `APT_SECURITY_UPDATES` and future sources remain in
+   `check_results.metrics_json`; the findings reconciliation path is the only writer of these
+   two columns.
 
-   - `securityUpdatesCount > 0` -> `security_status = VULNERABLE`, `maintenance_status = OUTDATED`.
+   - If there is no current successful source result (or it is stale, `ERROR` or `SKIPPED`)
+     **and** no `OPEN` finding exists, both statuses are `UNKNOWN`. Missing data is never
+     treated as zero.
+   - **`security_status`:**
+     - Any `OPEN` finding with `dimension = SECURITY` -> `VULNERABLE`.
+     - Otherwise, fresh successful source and no `OPEN` SECURITY finding -> `CLEAN`.
+   - **`maintenance_status`:**
+     - Any `OPEN` finding with `dimension = MAINTENANCE` -> `OUTDATED`.
+     - Otherwise, fresh successful source and no `OPEN` MAINTENANCE finding -> `UP_TO_DATE`.
+   - In Phase 2, if a `MANAGED` operation is currently `REQUESTED`, `APPROVED`, `EXECUTING`,
+     `VERIFYING`, or `ROLLING_BACK` on the resource -> `PENDING_MAINTENANCE`.
 
-   - `securityUpdatesCount == 0` and `totalUpdatesCount > 0` -> `security_status = CLEAN`, `maintenance_status = OUTDATED`.
-
-   - `totalUpdatesCount == 0` -> `security_status = CLEAN`, `maintenance_status = UP_TO_DATE`.
-
-   - In Phase 2, if a `MANAGED` operation is currently `REQUESTED`, `APPROVED`, `EXECUTING`, `VERIFYING`, or `ROLLING_BACK` on the resource -> `maintenance_status = PENDING_MAINTENANCE`.
+   A resource may therefore be `VULNERABLE` with several concurrent findings of differing
+   severity; severity is expressed per finding, not in the aggregate enum. The aggregate
+   answers "does this need attention?", the findings answer "why and how urgently?".
 
 ### 6.3 Environment & Herd Health Aggregation (`DOMAIN-MODEL.md` §3.4)
 
+Roll-up in the read-only MVP uses **active membership criticality only** and does **not**
+traverse `resource_relationships`. Dependency-aware health assessment (`DOMAIN-MODEL.md` §8.6)
+is a later-phase capability, consistent with `DOMAIN-MODEL.md` §3.4.
+
 1. **Per-Environment Health (`herd_environments.health_status`):**
    - If `lifecycle_state = 'ARCHIVED'` or `reachability_mode = 'UNREACHABLE_LOCAL'` -> `UNKNOWN`.
-
    - Evaluated across active rows in `herd_resources` matching that `herd_environment_id` (plus Herd-wide rows where `herd_environment_id IS NULL`), joined to resources whose `lifecycle_state = 'ACTIVE'`:
      - 0 active resources -> `UNKNOWN`.
-
      - Any resource with `criticality = 'CRITICAL'` is `CRITICAL` -> Environment is `CRITICAL`.
-
      - Any resource with `criticality = 'CRITICAL'` is `DEGRADED`, `UNKNOWN`, or `UNREACHABLE`, OR any resource with `criticality = 'IMPORTANT'` is `CRITICAL` or `DEGRADED`, OR any resource with `criticality = 'OPTIONAL'` is `CRITICAL` or `DEGRADED` -> Environment is `DEGRADED`.
-
      - If there is no `CRITICAL` or `DEGRADED` result but any `IMPORTANT` or `OPTIONAL` resource is `UNKNOWN` or `UNREACHABLE`, Environment is `UNKNOWN`.
-
      - Otherwise -> `HEALTHY`. `OPTIONAL` resources never make an Environment `CRITICAL`.
 
 2. **Top-Level Herd Health (`herds.health_status`):**
@@ -588,16 +719,16 @@ redacted and retained under the execution-log retention policy.
 The domain model describes maintenance as an eight-step lifecycle. The state machine above
 implements steps 4–8; steps 1–3 are read-only and produce no operation row.
 
-| Domain step                                          | Persistence                                                                 |
-| ---------------------------------------------------- | --------------------------------------------------------------------------- |
-| 1. Discover and inspect                              | Discovery + `resources` / `resource_identifiers` (§5)                        |
-| 2. Identify outdated or vulnerable resources         | `resources.security_status`, `resources.maintenance_status` (§6.2)           |
-| 3. Assess impact and remediation options             | Read-only; no persisted operation                                            |
+| Domain step | Persistence |
+|---|---|
+| 1. Discover and inspect | Discovery + `resources` / `resource_identifiers` (§5) |
+| 2. Identify outdated or vulnerable resources | `resources.security_status`, `resources.maintenance_status` (§6.2) |
+| 3. Assess impact and remediation options | Read-only; no persisted operation |
 | 4. Plan maintenance (optionally validate in `staging`) | `maintenance_operations` row created in `REQUESTED`; `validated_by_operation_id` links a staging validation |
-| 5. Obtain required approval                          | `APPROVED` / `REJECTED`; separation of duties per guardrail 3                |
-| 6. Execute controlled operations                     | `EXECUTING`                                                                  |
-| 7. Verify the result                                 | `VERIFYING` -> `SUCCEEDED` / `ROLLING_BACK` / `FAILED`                       |
-| 8. Record the outcome and any recovery action        | `ROLLED_BACK` / `FAILED` plus the `audit_events` trail                       |
+| 5. Obtain required approval | `APPROVED` / `REJECTED`; separation of duties per guardrail 3 |
+| 6. Execute controlled operations | `EXECUTING` |
+| 7. Verify the result | `VERIFYING` -> `SUCCEEDED` / `ROLLING_BACK` / `FAILED` |
+| 8. Record the outcome and any recovery action | `ROLLED_BACK` / `FAILED` plus the `audit_events` trail |
 
 The existence of a vulnerability or an available update does not authorise an operation; a
 `maintenance_operations` row is always required and always audited.
@@ -608,9 +739,7 @@ The existence of a vulnerability or an available update does not authorise an op
 
 2. **Environment & Reachability Guardrails:**
    - Operations targeting an `ARCHIVED` environment are rejected (`422 Unprocessable Entity`).
-
    - Operations targeting an `UNREACHABLE_LOCAL` environment cannot be dispatched to a remote SSH worker (`422 Unprocessable Entity`).
-
    - If `herd_environment_id` refers to a `PRODUCTION` environment with `require_staging_validation = true` and `validated_by_operation_id IS NULL`, the UI/API MUST surface an explicit warning (and optionally block unless an `ADMIN` overrides).
 
 3. **Approval Separation:** By default, `approver_user_id == requested_by_user_id` throws `SeparationOfDutiesViolationException` (`403 Forbidden`). When `system_settings.single_operator_mode == true`, self-approval succeeds, sets `self_approved = true`, and writes an `OP_SELF_APPROVED` audit event with `single_operator_override = true`.
@@ -625,14 +754,14 @@ The domain model defines four normalised Check result statuses. The persistence 
 finer-grained transport-level outcome so that diagnostics are not lost. The mapping is fixed and
 MUST be applied wherever a result is presented or rolled up.
 
-| `check_results.status` | Domain result status | Meaning                                                                 |
-| ---------------------- | -------------------- | ----------------------------------------------------------------------- |
-| `PASS`                 | `Passed`             | The check ran and the observed state is within tolerance.               |
-| `WARN`                 | `Warning`            | The check ran and the observed state is outside tolerance but not failing. |
-| `FAIL`                 | `Failed`             | The check ran and the observed state is a failure.                      |
-| `ERROR`                | `Unknown`            | The check could not produce a trustworthy observation (probe error, malformed output). |
-| `SKIPPED`              | `Unknown`            | The check did not run (unreachable-by-design environment, disabled check). |
-| `UNREACHABLE`          | `Unknown`            | The target did not respond. Retained as a distinct stored value because an unexpected `Unreachable` is operationally different from `Unknown`, but it contributes to roll-ups as `Unknown` (`DOMAIN-MODEL.md` §3.4, §8.6). |
+| `check_results.status` | Domain result status | Meaning |
+|---|---|---|
+| `PASS` | `Passed` | The check ran and the observed state is within tolerance. |
+| `WARN` | `Warning` | The check ran and the observed state is outside tolerance but not failing. |
+| `FAIL` | `Failed` | The check ran and the observed state is a failure. |
+| `ERROR` | `Unknown` | The check could not produce a trustworthy observation (probe error, malformed output). |
+| `SKIPPED` | `Unknown` | The check did not run (unreachable-by-design environment, disabled check). |
+| `UNREACHABLE` | `Unknown` | The target did not respond. Retained as a distinct stored value because an unexpected `Unreachable` is operationally different from `Unknown`, but it contributes to roll-ups as `Unknown` (`DOMAIN-MODEL.md` §3.4, §8.6). |
 
 Rules:
 
@@ -649,10 +778,10 @@ Rules:
 them. The reserved shape below records the contract so that later work does not invent a
 conflicting one.
 
-| Concept                | Reserved shape                                                                                     |
-| ---------------------- | -------------------------------------------------------------------------------------------------- |
-| `notifications`        | `id` (UUIDv7), `severity` (`INFORMATION`, `WARNING`, `CRITICAL`), `lifecycle_state` (`OPEN`, `ACKNOWLEDGED`, `RESOLVED`), `title`, `body`, `source_type`, `source_id` (nullable), `herd_id` (nullable), `dedup_key`, `first_seen_at`, `last_seen_at`, `resolved_at`, `version` |
-| `notification_read_states` | `notification_id`, `user_id`, `read_at` — per-user read state, independent of lifecycle       |
+| Concept | Reserved shape |
+|---|---|
+| `notifications` | `id` (UUIDv7), `severity` (`INFORMATION`, `WARNING`, `CRITICAL`), `lifecycle_state` (`OPEN`, `ACKNOWLEDGED`, `RESOLVED`), `title`, `body`, `source_type`, `source_id` (nullable), `herd_id` (nullable), `dedup_key`, `first_seen_at`, `last_seen_at`, `resolved_at`, `version` |
+| `notification_read_states` | `notification_id`, `user_id`, `read_at` — per-user read state, independent of lifecycle |
 
 Rules carried over from the domain model:
 
@@ -668,8 +797,8 @@ Rules carried over from the domain model:
 `DOMAIN-MODEL.md` §10.4 defines a Dashboard Association as a *reference* to an external
 dashboard, never a dashboard implementation and never a duplicate of a resource.
 
-| Concept                  | Reserved shape                                                                                    |
-| ------------------------ | ------------------------------------------------------------------------------------------------- |
+| Concept | Reserved shape |
+|---|---|
 | `dashboard_associations` | `id` (UUIDv7), `display_name`, `provider`, `external_url` (nullable), `external_identifier` (nullable), `herd_id` (nullable), `resource_id` (nullable), `parameters_json`, `description`, `version` |
 
 Rules:
@@ -687,11 +816,11 @@ Rules:
 three are reserved and MUST NOT be added to `resource_relationships.relationship_type` before
 their phase is opened:
 
-| Type                | Direction / meaning                                                        |
-| ------------------- | -------------------------------------------------------------------------- |
-| `DEPLOYED_ON`       | A deployable artefact is deployed onto a host or runtime.                  |
-| `COMMUNICATES_WITH` | Two resources exchange traffic without a strict dependency direction.      |
-| `EXPOSES`           | A resource exposes an interface, port or endpoint to consumers.            |
+| Type | Direction / meaning |
+|---|---|
+| `DEPLOYED_ON` | A deployable artefact is deployed onto a host or runtime. |
+| `COMMUNICATES_WITH` | Two resources exchange traffic without a strict dependency direction. |
+| `EXPOSES` | A resource exposes an interface, port or endpoint to consumers. |
 
 User-defined relationship types remain out of scope (`DOMAIN-MODEL.md` §5.2). Provenance
 (`MANUAL`, `DISCOVERED`, `INFERRED`) applies to every type, including the deferred ones.
@@ -702,16 +831,16 @@ User-defined relationship types remain out of scope (`DOMAIN-MODEL.md` §5.2). P
 integrates with existing backup solutions rather than implementing its own engine. The MVP
 persists nothing here; the reserved shape records the distinctions the domain model requires.
 
-| Concept               | Reserved shape                                                                                        |
-| --------------------- | ----------------------------------------------------------------------------------------------------- |
-| `backup_systems`      | `id`, `name`, `product`, `management_mode`, `observability_source_id` (nullable)                       |
-| `backup_policies`     | `id`, `backup_system_id`, `name`, `schedule_description`, `retention_description`, `enabled`           |
-| `backup_sources`      | `id`, `backup_policy_id`, `resource_id` — the resources and data a policy protects                     |
-| `backup_destinations` | `id`, `backup_policy_id`, `resource_id` (nullable), `external_identifier`                              |
-| `backup_jobs`         | `id`, `backup_policy_id`, `name`, `enabled`                                                            |
-| `backup_executions`   | `id`, `backup_job_id`, `started_at`, `finished_at`, `status`, `bytes_written`, `diagnostics_summary`    |
-| `restore_operations`  | `id`, `backup_execution_id`, `requested_by_user_id`, `status`, `started_at`, `finished_at`              |
-| `restore_verifications` | `id`, `restore_operation_id`, `verified_at`, `outcome`, `evidence_summary`                          |
+| Concept | Reserved shape |
+|---|---|
+| `backup_systems` | `id`, `name`, `product`, `management_mode`, `observability_source_id` (nullable) |
+| `backup_policies` | `id`, `backup_system_id`, `name`, `schedule_description`, `retention_description`, `enabled` |
+| `backup_sources` | `id`, `backup_policy_id`, `resource_id` — the resources and data a policy protects |
+| `backup_destinations` | `id`, `backup_policy_id`, `resource_id` (nullable), `external_identifier` |
+| `backup_jobs` | `id`, `backup_policy_id`, `name`, `enabled` |
+| `backup_executions` | `id`, `backup_job_id`, `started_at`, `finished_at`, `status`, `bytes_written`, `diagnostics_summary` |
+| `restore_operations` | `id`, `backup_execution_id`, `requested_by_user_id`, `status`, `started_at`, `finished_at` |
+| `restore_verifications` | `id`, `restore_operation_id`, `verified_at`, `outcome`, `evidence_summary` |
 
 Rules:
 
@@ -728,8 +857,8 @@ Rules:
 `DOMAIN-MODEL.md` §14.3 defines saved graphical views as projections over canonical resources,
 never copies of them.
 
-| Concept       | Reserved shape                                                                                              |
-| ------------- | ----------------------------------------------------------------------------------------------------------- |
+| Concept | Reserved shape |
+|---|---|
 | `saved_views` | `id` (UUIDv7), `herd_id`, `name`, `perspective`, `filters_json`, `layout_json`, `abstraction_level`, `visibility` |
 
 Rules:
@@ -747,28 +876,59 @@ Rules:
 The following domain-model rules are already enforced by this document and are listed here so
 that reviewers can trace them without re-deriving the mapping.
 
-| Domain model rule                                                              | Enforced in                                                       |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
-| Herds are not ownership boundaries; resources may be shared across Herds        | `herd_resources` unique on `(herd_id, resource_id)`; no ownership column on `resources` |
-| Environments are change-control boundaries with a reachability posture          | `herd_environments.kind`, `reachability_mode`, `lifecycle_state`   |
-| `UNREACHABLE_LOCAL` environments do not contribute to Herd health               | §6.1 rule 1, §6.3 rule 2                                          |
-| Unexpected `Unreachable` is distinct from `Unknown` but rolls up as `Unknown`   | §6.2 rule 1, §8                                                   |
-| Resource lifecycle is independent of health and discovery presence              | `resources.lifecycle_state`; §6.1 rule 2                          |
-| Temporary discovery absence must not delete or decommission a resource          | §5 reconciliation rules                                           |
-| Lifecycle changes require explicit authorized action and are audited            | `audit_events.action = 'RESOURCE_LIFECYCLE_CHANGED'`              |
-| Ownership, responsibility and management authority stay separate                | `resources.owner_label` (descriptive) vs `management_mode` (authority) |
-| Capabilities are determined per resource instance, not per type                 | `resources.management_mode`; §7 guardrail 1                       |
-| Health, security and maintenance are independent dimensions                     | `resources.health_status`, `security_status`, `maintenance_status` |
-| No configured checks does not mean healthy                                      | §6.2 rule 1 (`UNKNOWN`)                                           |
-| Missing or stale information is never silently treated as healthy               | §6.1 rules 3–4                                                    |
-| Check definition, execution and result are distinct                             | §3.12                                                             |
-| Execution location / monitoring perspective is retained                         | `check_results.execution_location`; §4 `ExecutionLocation`         |
-| Relationship provenance is retained                                             | `resource_relationships.provenance`                               |
-| Self-observation uses a system-managed Herd of the same shape as user Herds     | `herds.is_system_managed`                                         |
-| Secrets never appear in tables, logs or audit events                            | §1 storage conventions; `secret_ref` only                         |
-| Maintenance is an eight-step lifecycle, not a single action                     | §7 mapping table; `maintenance_operations`                        |
-| A vulnerability or available update does not authorise an operation             | §7 guardrail 1 (`management_mode = 'MANAGED'`)                    |
-| Notifications are deferred; severity, lifecycle and per-user read state are separate | §9                                                          |
-| Dashboard associations are references, not dashboard implementations            | §10                                                               |
-| Backup health is not inferred from source/destination health                    | §12                                                               |
-| Saved views are projections, not copies of canonical resources                  | §13                                                               |
+| Domain model rule | Enforced in |
+|---|---|
+| Herds are not ownership boundaries; resources may be shared across Herds | `herd_resources` unique on `(herd_id, resource_id)`; no ownership column on `resources` |
+| Environments are change-control boundaries with a reachability posture | `herd_environments.kind`, `reachability_mode`, `lifecycle_state` |
+| `UNREACHABLE_LOCAL` environments do not contribute to Herd health | §6.1 rule 1, §6.3 rule 2 |
+| Unexpected `Unreachable` is distinct from `Unknown` but rolls up as `Unknown` | §6.2 rule 1, §8 |
+| Resource lifecycle is independent of health and discovery presence | `resources.lifecycle_state`; §6.1 rule 2 |
+| Temporary discovery absence must not delete or decommission a resource | §5 reconciliation rules |
+| Lifecycle changes require explicit authorized action and are audited | `audit_events.action = 'RESOURCE_LIFECYCLE_CHANGED'` |
+| Ownership, responsibility and management authority stay separate | `resources.owner_label` (descriptive) vs `management_mode` (authority) |
+| Capabilities are determined per resource instance, not per type | `resources.management_mode`; §7 guardrail 1; explicit capability set deferred (§1) |
+| Health, security and maintenance are independent dimensions | `resources.health_status`, `security_status`, `maintenance_status`; §6.2 |
+| A resource may have multiple findings of different severity | `resource_findings` (§3.13); retention via `system_settings.finding_*` |
+| No configured checks does not mean healthy | §6.2 rule 1 (`UNKNOWN`) |
+| Missing or stale information is never silently treated as healthy | §6.1 rules 3–4 |
+| Check definition, execution and result are distinct | §3.12 |
+| Execution location / monitoring perspective is retained | `check_results.execution_location`; §4 `ExecutionLocation` |
+| Relationship provenance is retained | `resource_relationships.provenance` |
+| Self-observation uses a system-managed Herd of the same shape as user Herds | `herds.is_system_managed` |
+| Secrets never appear in tables, logs or audit events | §1 storage conventions; `secret_ref` only |
+| Maintenance is an eight-step lifecycle, not a single action | §7 mapping table; `maintenance_operations` |
+| A vulnerability or available update does not authorise an operation | §7 guardrail 1 (`management_mode = 'MANAGED'`) |
+| Notifications are deferred; severity, lifecycle and per-user read state are separate | §9 |
+| Dashboard associations are references, not dashboard implementations | §10 |
+| Backup health is not inferred from source/destination health | §12 |
+| Saved views are projections, not copies of canonical resources | §13 |
+| Observations are not necessarily raw telemetry and may originate from many sources | MVP representation is distributed: `check_results` + `resources.attributes_json`/`last_observed_at` + `observability_sources`; no unified table (deferred, §1) |
+| Relevance and impact inform roll-up | `herd_resources.criticality`; `DOMAIN-MODEL.md` §3.5 |
+| Ephemeral runtime instances must not become new logical services | `K8S_WORKLOAD` is the logical service; `K8S_POD` ephemeral policy (§5) |
+| Push-reported staleness uses a declared interval | §6.1 rule 4 (interval resolution order) |
+| Dependency-aware health is later-phase | §6.3 note; no dependency traversal in MVP |
+
+## 15. Open Questions
+
+1. **Observability source effective retention** (§3.9). The domain model requires K9Ops to
+   surface each source's effective retention. Persistence options remain open: (a) live query
+   with in-memory cache; (b) operator-declared `retention_policy_json` column. Until decided,
+   retention MUST be surfaced from a live query and labelled "as reported by the backend".
+
+2. **`K8S_NODE` category.** This document maps `K8S_NODE` to `VIRTUAL` and carries the
+   underlying nature in `attributes_json.nodeKind` (`physical` / `virtual`). The alternative
+   (default `PHYSICAL` with `nodeKind = virtual`) is functionally equivalent; the VIRTUAL
+   choice avoids overloading `PHYSICAL` for a type that is frequently virtualised.
+
+3. **`DOCKER_ENGINE` as a first-class type.** Included in the MVP `ResourceType` enum because
+   the ProSite and Ping validation scenarios require explicit Docker runtime observation.
+   Reconsidered if later scenarios show that treating the engine as a `HOST` attribute is
+   sufficient.
+
+4. **Finding retention defaults.** `finding_stale_after_seconds = 86400` (24 h),
+   `finding_retention_days = 90`, `ephemeral_resource_retention_days = 7`. These are
+   proposals; the values can be tuned once operational data is available.
+
+5. **Finding severity vocabulary.** `CRITICAL / HIGH / MEDIUM / LOW / INFO` is recorded here and
+   in `DOMAIN-MODEL.md` §11. If a simpler shared vocabulary with notifications
+   (`INFORMATION / WARNING / CRITICAL`) is preferred, both documents must change together.

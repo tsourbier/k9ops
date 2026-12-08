@@ -1,8 +1,13 @@
 # K9Ops Domain Model
 
-**Version:** 0.7  
-**Status:** Working draft  
+**Version:** 0.8
+**Status:** Working draft
 **Project:** K9Ops — Infrastructure under control. Observe. Protect. Maintain.
+
+**Changelog (v0.8):** Adds membership criticality vocabulary (§3.5), clarifies the MVP scope
+of dependency-aware health (§8.6), records an explicit ephemeral-instance retention carve-out
+(§4.2), and introduces the finding-severity vocabulary used by the data model (§11). No
+existing principle, entity, relationship or status is removed or redefined.
 
 ## 1. Purpose
 
@@ -102,6 +107,16 @@ A Herd may have its own checks to evaluate end-to-end behaviour or conditions th
 
 A resource does not need to be actively monitored to belong to a Herd or appear in its topology.
 
+### 3.5 Membership relevance and criticality
+
+A resource's relevance to a Herd or Environment is expressed as a **criticality** on the membership, not on the resource itself. The same canonical resource may be `Critical` to one Herd and `Optional` to another without duplication.
+
+- **Critical:** failure or degradation has immediate operational impact on the Herd or Environment.
+- **Important:** failure degrades the operational scope but does not make it unusable.
+- **Optional:** failure has limited operational impact.
+
+Criticality is the domain vocabulary for "relevance and impact" (§8.6) and drives Environment and Herd health roll-up (§3.4). An `Optional` resource never makes an Environment `Critical`.
+
 ## 4. Resources
 
 ### 4.1 Definition
@@ -143,6 +158,8 @@ External identifiers help reconcile resources discovered through different integ
 Ephemeral resources, such as Kubernetes pods and containers, require identity strategies that distinguish a logical workload from individual runtime instances.
 
 Recreated runtime instances must not automatically be interpreted as entirely new logical services.
+
+Ephemeral runtime instances (for example, Kubernetes pods) may be retained as their own resources for observability. They are subject to an explicit ephemeral-retention policy: absence from discovery does not decommission a logical workload, and stale runtime instances may be physically removed by a controlled retention procedure distinct from ordinary lifecycle transitions. This is the only carve-out from the rule that discovery absence does not delete a resource (§4.6), and it is limited to resource types explicitly declared ephemeral.
 
 ### 4.3 Resource categories
 
@@ -226,7 +243,9 @@ A resource has a lifecycle state that is independent of its health and discovery
 Temporary absence from discovery is not evidence of decommissioning. Reconciliation may update
 observations and freshness, but must not delete the resource or its relationships or mark it
 decommissioned solely because it was not found. Lifecycle changes require an explicit,
-authorized action and must be audited.
+authorized action and must be audited. The ephemeral-instance carve-out in §4.2 is the only
+exception, is limited to resource types declared ephemeral, and is itself a controlled
+retention procedure.
 
 Lifecycle changes are reversible; an authorized user may reactivate an inactive or
 decommissioned resource without changing its canonical identity. Ordinary retirement is a soft
@@ -566,7 +585,7 @@ The health of a dependency and the health of a consumer are not necessarily iden
 
 For example, an external API may be operational while an application cannot authenticate against it.
 
-Herd and Environment health must take into account their operational context, relevant resources, dependencies and configured Herd-level checks. They must not be calculated solely by aggregating every component's status without considering relevance and impact.
+Herd and Environment health must take into account their operational context, relevant resources, dependencies and configured Herd-level checks. They must not be calculated solely by aggregating every component's status without considering relevance and impact. Relevance is expressed as membership criticality (§3.5); dependency-aware assessment is a later-phase capability. In the read-only MVP, roll-up uses active membership criticality and does not traverse dependency edges; the dependency clause above is the longer-term target, consistent with §3.4.
 
 ### 8.7 Independent operational dimensions
 
@@ -765,6 +784,16 @@ Examples include:
 
 A resource may have multiple findings with different severity, relevance and remediation status.
 
+Finding severity expresses urgency independently of the resource's operational health:
+
+- **Critical:** requires immediate action; exploitation or outage is likely.
+- **High:** requires prompt attention.
+- **Medium:** should be scheduled for remediation.
+- **Low:** should be addressed when convenient.
+- **Info:** informational; no action required.
+
+Finding severity is distinct from notification severity (§9.2) and from operational health (§8.6). A finding records what is wrong with a resource; a notification records that something deserves attention; health records whether a resource is operationally fit.
+
 After the read-only MVP, K9Ops may progressively support the maintenance lifecycle:
 
 1. Discover and inspect.
@@ -840,7 +869,9 @@ K9Ops must distinguish between:
 
 Temporary disappearance must preserve the canonical resource, its memberships and relationships.
 Decommissioning is explicit and does not itself erase history; physical deletion is a separate,
-controlled retention or administrative action.
+controlled retention or administrative action. The ephemeral-instance carve-out (§4.2) is the
+only exception, is limited to resource types declared ephemeral, and is itself a controlled
+retention procedure.
 
 Ephemeral runtime instances must not cause unnecessary duplication of stable logical resources.
 
