@@ -1,10 +1,14 @@
 # K9Ops Data Model (MVP Baseline)
 
-**Version:** 1.6.0 | **Status:** Active Baseline
+**Version:** 1.7.0 | **Status:** Active Baseline
 
 **Project:** K9Ops — Infrastructure Guardian
 
-**Aligns With:** `constitution.md` (v2.2.0), `DOMAIN-MODEL.md` (v0.8)
+**Aligns With:** `constitution.md` (v2.2.0), `DOMAIN-MODEL.md` (v0.9)
+
+**Alignment Note (v1.7.0):** Adds deferred scenario coverage and candidate contracts in §16.
+The existing MVP tables, enums, identity and roll-up rules are unchanged. Certificate resources
+in the future model retain stable identity across renewal; issuance history is distinct.
 
 **Alignment Note (v1.6.0):** Reconciles v1.5.0 with decisions taken during the v0.7 domain-model
 alignment review. Adds first-class Check duration, multi-finding security/maintenance modelling
@@ -38,7 +42,7 @@ dedicated observability backends; this model defines how K9Ops correlates it wit
 
 ### MVP vs. Deferred Scope
 
-| Included in Read-Only MVP (`data-model.md` v1.6)                                                           | Deferred to Phase 2+ (Do Not Implement Yet)                        |
+| Included in Read-Only MVP (`data-model.md` v1.7)                                                           | Deferred to Phase 2+ (Do Not Implement Yet)                        |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Users, service principals, RBAC, MFA metadata and Single-Operator Mode policy                             | Custom dynamic RBAC roles & OIDC external identity mapping         |
 | Append-only `audit_events` with controlled retention expiry                                                | Long-term external SIEM / OpenSearch audit streaming               |
@@ -878,7 +882,7 @@ that reviewers can trace them without re-deriving the mapping.
 
 | Domain model rule | Enforced in |
 |---|---|
-| Herds are not ownership boundaries; resources may be shared across Herds | `herd_resources` unique on `(herd_id, resource_id)`; no ownership column on `resources` |
+| Herds are not ownership boundaries; resources may be shared across Herds | `herd_resources` unique on `(herd_id, herd_environment_id, resource_id)`; `owner_label` is descriptive only |
 | Environments are change-control boundaries with a reachability posture | `herd_environments.kind`, `reachability_mode`, `lifecycle_state` |
 | `UNREACHABLE_LOCAL` environments do not contribute to Herd health | §6.1 rule 1, §6.3 rule 2 |
 | Unexpected `Unreachable` is distinct from `Unknown` but rolls up as `Unknown` | §6.2 rule 1, §8 |
@@ -892,7 +896,7 @@ that reviewers can trace them without re-deriving the mapping.
 | No configured checks does not mean healthy | §6.2 rule 1 (`UNKNOWN`) |
 | Missing or stale information is never silently treated as healthy | §6.1 rules 3–4 |
 | Check definition, execution and result are distinct | §3.12 |
-| Execution location / monitoring perspective is retained | `check_results.execution_location`; §4 `ExecutionLocation` |
+| Broad execution location kind is retained | `check_results.execution_location`; specific location and perspective are deferred (§16) |
 | Relationship provenance is retained | `resource_relationships.provenance` |
 | Self-observation uses a system-managed Herd of the same shape as user Herds | `herds.is_system_managed` |
 | Secrets never appear in tables, logs or audit events | §1 storage conventions; `secret_ref` only |
@@ -932,3 +936,144 @@ that reviewers can trace them without re-deriving the mapping.
 5. **Finding severity vocabulary.** `CRITICAL / HIGH / MEDIUM / LOW / INFO` is recorded here and
    in `DOMAIN-MODEL.md` §11. If a simpler shared vocabulary with notifications
    (`INFORMATION / WARNING / CRITICAL`) is preferred, both documents must change together.
+
+6. **Deferred scenario contracts** (§16). Exact storage and queue identities, monitoring-location
+   persistence, certificate issuance history, per-dimension finding coverage, and the threshold
+   and retention policies for new integrations require feature specifications before implementation.
+   No decision to add those features to the MVP is implied.
+
+## 16. Reference-Scenario Coverage and Deferred Contracts
+
+The three reference scenarios exercise capabilities beyond the MVP. The following is a
+requirements and gap map, not an extension of MVP enums, tables or roll-up rules. Candidate
+shapes are not migration-ready schemas; each requires a SpecKit feature and security review
+before implementation. No live infrastructure has been checked by this analysis.
+
+| Scenario need | Current coverage | Remaining limitation / later-phase contract |
+|---|---|---|
+| Traditional web stack, separate applications, services and databases | `HOST`, `SERVICE`, `DATABASE`, `CONCEPTUAL`, resource checks and relationships | A `SERVICE` can represent a logical application as well as a process; its existing host-based canonical key limits portability. A dedicated web-application type and host-independent identity are candidates, not MVP types. |
+| Inventory before discovery | Conceptual resources and manual entry | A `HOST` still requires a physical/virtual category and a machine-ID or SSH-key-based canonical key. An unknown host nature or identity cannot be honestly represented as a `HOST` under the current contract; a provisional identity and later reconciliation need a feature decision. |
+| Shared host or external service across Herds | One canonical resource, `herd_resources`, membership criticality and relationship provenance | Sharing requires a verified identity; unrelated domains or endpoint paths must not be presumed identical. The MVP rolls up active memberships, not dependency edges. |
+| Certificates and manually managed renewal | `EXPIRING_CERTIFICATE` finding kind only; HTTP checks can test endpoint availability | No certificate resource, expiry producer, issuer history or coverage check. Candidate contracts below. |
+| DNS, SPF, DKIM, DMARC and MTA-STS | HTTP checks can observe a published policy; generic resources can record non-secret context | No DNS zone or record check, DMARC ingestion, or dedicated mail-auth finding kind. DNS publication, policy and actual mail authentication are separate evidence. |
+| Container runtime and database availability | `DOCKER_ENGINE`, `CONTAINER`, `DATABASE`, `DOCKER_CONTAINER_STATUS`, `DB_CONNECTIVITY` | Running is not readiness; the database may be private to the host or container network. MVP does not specify a routable, identity-bearing executor for checks against it. |
+| Storage capacity, mount identity and durability | Non-secret paths and mount metadata may be recorded as attributes | No storage/volume type, mount or filesystem identity, capacity or integrity check. Neither a mount nor an existing volume establishes backup or data presence. |
+| Background work and queue durability | Container/process checks can observe liveness | No queue-progress, pending-age, failure-count or durability check. A healthy idle queue is not a stalled queue. |
+| External API, anti-bot and mail integration | External endpoint and HTTP checks provide limited reachability evidence | Authenticated application journeys, SMTP acceptance and confirmed delivery are distinct and unsupported; no green integration status follows from a generic endpoint response. |
+| Image, deployment and schema drift | Findings can represent `OUTDATED_VERSION` or `CONFIG_DRIFT` when a trustworthy source exists | No prescribed comparison producer, release/migration history or deployment-state integration. Deployment-time dependencies do not automatically imply a runtime dependency. |
+| Backup freshness and restore evidence | Backup concepts are reserved in §12 | Backup domain is deferred. SSH, TCP, file timestamps or local persistence do not establish successful backup or recoverability. Unknown evidence remains unknown. |
+| Probe perspective | `check_results.execution_location` stores a broad location kind | It does not identify a particular probe, its network perspective or the executor used for `localhost` and private targets. Multiple network viewpoints require future contracts. |
+| Notifications and external dashboards | Reserved in §§9–10 | Not available in the MVP; findings and links must not be represented as already implemented notifications or dashboard integrations. |
+
+### 16.1 Candidate resource and identity contracts
+
+- **Certificate:** A future certificate resource represents an explicitly identified, stable
+  certificate use/slot. Its canonical key MUST be independent of hostname changes, certificate
+  fingerprint, public-key fingerprint and renewal; an allocated UUID or immutable operator
+  identifier is a candidate. Track each observed issued certificate separately by the SHA-256
+  fingerprint of its DER-encoded certificate, with public metadata such as issuer, serial,
+  validity and subject alternative names. A new issuance or reused key changes the observed
+  version, not the resource identity; record observation time and preserve prior issuance history.
+  The same issued certificate may serve multiple slots and one slot may serve multiple endpoints.
+  Certificate observations MUST NOT include private keys. Removal or decommissioning still
+  requires the authorized, audited lifecycle transition in §5.
+- **DNS zone:** A future zone identity must be scoped by the authoritative DNS context as well
+  as a normalized zone name, so private/split-horizon zones with the same name do not merge.
+  Record checks need an explicit resolver or authoritative-server perspective. A wildcard DNS
+  name or certificate must not be assumed to cover an apex or unrelated hostname.
+- **Storage:** Future inventory must distinguish a logical volume or data store, its backing
+  filesystem/device and consumer-specific mounts. Bind mounts can share a filesystem; volumes
+  can move between hosts. Their identity, mount history and relationships must not be inferred
+  solely from path strings. Capacity checks must measure the filesystem backing the intended
+  path, not a container overlay. A successful mount or capacity check does not prove data
+  identity, backup freshness or restoreability.
+- **Queue and worker:** A future logical queue and its worker(s) must be distinguishable from
+  their backing database or broker and from container instances. Record evidence about
+  persistence separately from liveness; do not model one unrelated database as realizing a
+  broker. Queue naming, identity and support for multiple workers and queues require a feature
+  specification.
+
+### 16.2 Candidate check and finding contracts
+
+The following are candidate capabilities, not values of the MVP `check_type` or `FindingKind`
+enums:
+
+| Capability | Required distinction |
+|---|---|
+| TCP, SMTP and delivery checks | TCP reachability does not prove protocol authentication, provider acceptance or recipient delivery. Delivery testing requires a controlled recipient and explicit side-effect policy. |
+| TLS certificate and DNS record checks | Assess the presented or configured certificate, hostname coverage and expiry separately; normalize multi-value DNS records and preserve resolver perspective. A wrong DNS answer need not cause every HTTP probe to fail. |
+| Software/version and deployment comparison | Compare trustworthy observed versions or image digests against explicitly configured expectations; versions need ecosystem-aware comparison. Findings do not by themselves change operational health. |
+| Storage capacity, mount integrity and file freshness | Evaluate the intended backing filesystem, mount and expected data separately; file age is not proof of backup completion. |
+| Worker and queue progress | Measure available evidence such as heartbeat, oldest pending work, failures and progress over a defined window. No pending work must not be interpreted as a stalled worker. |
+| Authenticated integration and journey checks | Identify consumer, provider, credentials by secret reference, and the verified capability; endpoint reachability is not successful application use. |
+| DMARC aggregate ingestion | Record source and reporting period; deduplicate overlapping reports and findings by stable source/condition identity. Authentication failures, policy disposition and delivery are different facts. Missing or late reports are unknown, not zero failures. |
+
+Future check definitions must specify subject, authorized execution route, actual monitoring
+location, timeouts and expected evidence. A host-side check may assess a service or private database
+without changing the subject to the host or exposing a port. A future execution record must
+identify the specific location and perspective as well as the existing broad location kind;
+how locations and routes are persisted is unresolved. Existing MVP checks and results do not
+yet guarantee this distinction.
+
+Checks MUST be genuinely read-only with respect to managed infrastructure, not merely use an
+HTTP `GET`: a request can write data or enqueue work. Synthetic jobs, emails, paid provider calls,
+report acknowledgement/deletion and any other side effect are outside the read-only MVP and
+require explicit authorization and a separately specified controlled-operation workflow.
+Adapters must use least privilege, bounded input and output, strict validation and redaction;
+no credentials, tokens, private keys, message contents or user conversation data belong in
+configuration, results, findings, logs or audit records.
+
+Finding sources must distinguish a fresh, successful assessment for each relevant dimension
+from absent or stale evidence. A clean result for one dimension cannot establish another is
+clean. The current §3.13 time-only stale auto-resolution policy cannot establish that an
+infrequent or missing source actually recovered; in particular, it cannot support daily or
+late mail reports as proof of resolution. Before such sources are implemented, specify
+source-aware confirmation, freshness, reopening and retention behavior without interpreting
+missing reports as success. Existing MVP behavior remains unchanged until that specification.
+
+### 16.3 Health and scenario interpretation
+
+- Health, security and maintenance remain independent (§6.2). Informational failures can open
+  findings but do not by themselves change resource health. `UNKNOWN` is not a clean finding
+  assessment and no-check resources do not become `HEALTHY` through neighboring checks.
+- In MVP roll-up, `OPTIONAL` failures can still degrade an Environment (§6.3). Assigning
+  `OPTIONAL` does not exclude a deployment-only dependency from roll-up. Represent unassessed
+  dependencies honestly; configurable roll-up exclusion or separate deployment/capability
+  assessments require a later feature.
+- A boot/HTTP check, a SQL connection, queue progress, mail acceptance and end-to-end delivery
+  establish different claims. An application can pass a basic check while a user journey is
+  broken; per-journey health and dependency propagation are not implemented by §6.3.
+- Per-resource checks are the MVP boundary. Relationship-scoped checks, multi-perspective
+  execution, synthetic journeys, backups and dashboard associations remain deferred even
+  when a reference scenario describes their desired outcome.
+
+### 16.4 Walkthrough traceability
+
+These assessments refer to the walkthrough letters in the private reference documents. They
+describe model coverage, not verified live status. **Partial** means some inventory or
+observations fit but the stated outcome is not fully supported by the MVP.
+
+| Reference walkthrough | Assessment | Limitation |
+|---|---|---|
+| OnlineTri A — certificate expiry and renewal | Partial | No expiry check or certificate resource; future stable slot and issued-certificate history replace the reference's new-resource-on-renewal proposal. |
+| OnlineTri B — DNS mismatch | Partial | Endpoint checks and dependencies exist, but DNS record assessment and dependency propagation do not. |
+| OnlineTri C — mail authentication reports | Not supported | No report ingestion or mail-auth finding; late or missing reports cannot establish recovery. |
+| OnlineTri D — application version | Partial | Informational findings exist, but no software-version check or authoritative version source is specified. |
+| OnlineTri E — backup | Not supported | Host reachability and timestamps cannot establish backup success or restoreability; §12 is deferred. |
+| Ping A — public application unreachable | Partial | HTTP and host checks fit, but unexpected `UNREACHABLE` contributes as `UNKNOWN`, not automatically `CRITICAL`. |
+| Ping B — database running but unusable | Partial | Container status and direct database connectivity fit; application-to-database access and private execution route are not guaranteed. |
+| Ping C — generation stops | Not supported | Container liveness cannot establish queue progress or an end-to-end generation. |
+| Ping D — one provider degraded | Partial | Separate endpoints and membership criticalities fit; per-provider capability impact and conditional dependency roll-up are deferred. |
+| Ping E — anti-bot verification unavailable | Partial | Endpoint reachability is not proof of actual verification. |
+| Ping F — mail not delivered | Not supported | No SMTP acceptance or recipient-delivery evidence. |
+| Ping G — host or storage loss | Partial | Host health can be assessed; storage, backups and recoverability are not established. |
+| Ping H — deployment or migration failure | Not supported | No deployment or migration history integration. |
+| ProSite A — site unreachable | Partial | Host, container and HTTP checks fit; a public endpoint result does not automatically set a separate application resource's health. |
+| ProSite B — database-backed pages fail | Partial | A safe HTTP assertion may detect a symptom; database identity, schema and private-network execution lack defined contracts. |
+| ProSite C — background work stops | Not supported | Worker liveness does not establish progress, queue durability or derived-data integrity. |
+| ProSite D — storage fills | Not supported | No backing-filesystem capacity or mount check. |
+| ProSite E — mail does not arrive | Not supported | Worker progress, SMTP acceptance and delivery require separate evidence. |
+| ProSite F — document rendering fails | Partial | An explicitly safe HTTP assertion may detect a failure, but rendering quality and application side effects need their own evidence. |
+| ProSite G — cross-Herd integration fails | Partial | A verified shared endpoint can be represented; authenticated use and capability-specific impact are not established. |
+| ProSite H — release or version drift | Partial | Findings can hold known drift, but no image-comparison, release-gate or migration producer exists. |
+| ProSite I — stale security export | Not supported | Service liveness does not establish export freshness; no file-freshness check exists. |
