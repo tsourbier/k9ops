@@ -26,7 +26,7 @@ _Know what you operate. Understand how it connects. See what needs attention. Ma
 
 The reference deployment is a single-node Kubernetes cluster hosting K9Ops itself, its
 observability stack, and the external connectivity path that lets operators reach it. It is the
-canonical K9Ops Herd described in `DOMAIN-MODEL.md` §16.1, extended with the two additional
+canonical K9Ops Herd described in `DOMAIN-MODEL.md` §17.1, extended with the two additional
 concerns of the current revision.
 
 ### 1.1 Physical and platform

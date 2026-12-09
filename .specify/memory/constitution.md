@@ -3,13 +3,13 @@
 <!--
 Sync Impact Report
 ==================
-Version change: 2.1.0 -> 2.2.0
-Bump rationale: MINOR. Clarified that failed execution or verification may enter an explicit ROLLING_BACK state before reaching the terminal ROLLED_BACK or FAILED state.
+Version change: 2.2.0 -> 2.2.1
+Bump rationale: PATCH. Tagline changed from "Infrastructure under control. Observe. Protect. Maintain." to "Operations under control. Observe. Protect. Maintain." to reflect the platform's scope beyond conventional infrastructure. No normative rules changed.
 -->
 
-**Version:** 2.2.0 | **Status:** Active Baseline
+**Version:** 2.2.1 | **Status:** Active Baseline
 **Project:** K9Ops — Infrastructure Guardian
-**Tagline:** Infrastructure under control. Observe. Protect. Maintain.
+**Tagline:** Operations under control. Observe. Protect. Maintain.
 **License:** Apache License 2.0
 
 ---
@@ -156,4 +156,4 @@ Every pull request and release build MUST execute automated CI checks and fail c
 
 K9Ops MUST favour the simplest architecture that satisfies its security, reliability and functional requirements. Operational complexity introduced by a feature MUST be justified by measurable value. The project MUST remain installable, maintainable and recoverable by a single technically proficient operator. Optional integrations MUST NOT become mandatory dependencies for the core platform.
 
-**Version**: 2.2.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-07
+**Version**: 2.2.1 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-09

@@ -1,10 +1,20 @@
 # K9Ops Data Model (MVP Baseline)
 
-**Version:** 1.7.0 | **Status:** Active Baseline
+**Version:** 1.8.0 | **Status:** Active Baseline
 
-**Project:** K9Ops — Infrastructure Guardian
+**Project:** K9Ops — Operations under control. Observe. Protect. Maintain.
 
-**Aligns With:** `constitution.md` (v2.2.0), `DOMAIN-MODEL.md` (v0.9)
+**Aligns With:** `constitution.md` (v2.2.0), `VISION.md` (v0.4), `DOMAIN-MODEL.md` (v0.9)
+
+**Alignment Note (v1.8.0):** Promotes Dashboard Associations from deferred to the read-only MVP,
+per `VISION.md` §7 and `DOMAIN-MODEL.md` §10.4. Adds table `dashboard_associations` (§3.15) with
+its constraints and indexes; §10 becomes the phase-1 contract note for that table.
+Reconciles with `DOMAIN-MODEL.md` v0.9: `FindingSeverity` now cites §11.1 where the domain defines
+the scale; `resource_findings` records the per-resource multiplicity ruling (§3.13);
+`AggregateHealthStatus` states why it has no `UNREACHABLE`; the ephemeral-resource carve-out cites
+§13.1; certificate slot identity is defined in §4.2; §16.4 walkthrough labels and limitations are
+corrected against the private references; the `approved_by_user_id` reference is fixed. No table,
+column, enum value, identity key, roll-up rule or state machine is changed.
 
 **Alignment Note (v1.7.0):** Adds deferred scenario coverage and candidate contracts in §16.
 The existing MVP tables, enums, identity and roll-up rules are unchanged. Certificate resources
@@ -42,7 +52,7 @@ dedicated observability backends; this model defines how K9Ops correlates it wit
 
 ### MVP vs. Deferred Scope
 
-| Included in Read-Only MVP (`data-model.md` v1.7)                                                           | Deferred to Phase 2+ (Do Not Implement Yet)                        |
+| Included in Read-Only MVP (`data-model.md` v1.8)                                                           | Deferred to Phase 2+ (Do Not Implement Yet)                        |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Users, service principals, RBAC, MFA metadata and Single-Operator Mode policy                             | Custom dynamic RBAC roles & OIDC external identity mapping         |
 | Append-only `audit_events` with controlled retention expiry                                                | Long-term external SIEM / OpenSearch audit streaming               |
@@ -54,9 +64,8 @@ dedicated observability backends; this model defines how K9Ops correlates it wit
 | Resource inventory retirement and reversible lifecycle metadata                                            | State-changing maintenance operations and rollback                |
 | Multiple normalized resource findings (security & maintenance) with auto-resolution and configurable retention | Multi-step operation workflow DAGs and policy-driven remediation |
 | Per-resource / per-environment / per-herd / global push-reporting interval                                  | Notifications, per-user read state and deduplication (§9)          |
-| Kubernetes resource types (`K8S_CLUSTER`, `K8S_NAMESPACE`, `K8S_NODE`, `K8S_WORKLOAD`, `K8S_POD`), `DOCKER_ENGINE`, and `DB_CONNECTIVITY` check type | Dashboard associations to external observability tools (§10)       |
-|                                                                                                            | Saved graphical views and presentation overrides (§13)             |
-|                                                                                                            | `DEPLOYED_ON`, `COMMUNICATES_WITH`, `EXPOSES` relationship types (§11) |
+| Kubernetes resource types (`K8S_CLUSTER`, `K8S_NAMESPACE`, `K8S_NODE`, `K8S_WORKLOAD`, `K8S_POD`), `DOCKER_ENGINE`, and `DB_CONNECTIVITY` check type | Saved graphical views and presentation overrides (§13)             |
+| Manually configured dashboard associations to external observability tools (§3.15)                        | `DEPLOYED_ON`, `COMMUNICATES_WITH`, `EXPOSES` relationship types (§11) |
 |                                                                                                            | Backup domain: systems, policies, jobs, executions, restores (§12) |
 
 Deferred rows are listed so that the domain model's concepts have a named home in this
@@ -71,14 +80,14 @@ Additional deferred concepts:
   distributively: `check_results` (probe outcomes), `resources.attributes_json` +
   `last_observed_at` (discovery facts), `observability_sources` (external telemetry
   references). No `observations` table exists in the MVP.
-- **Dependency-aware health roll-up.** `DOMAIN-MODEL.md` §3.4 defers it; §8.6's dependency
+- **Dependency-aware health roll-up.** `DOMAIN-MODEL.md` §3.4 defers it; §8.7's dependency
   clause is the longer-term target. §6.3 note in this document records the MVP scope.
 
 ## 2. Entity-Relationship Overview
 
-MVP entities only. Deferred entities (Notifications, Dashboard Associations, Saved Views,
-Backup domain) are described in Sections 9–13 and are intentionally absent from this diagram
-until their phase is opened.
+MVP entities only. Deferred entities (Notifications, Saved Views, Backup domain) are described
+in Sections 9, 13 and 12 and are intentionally absent from this diagram until their phase is
+opened.
 
 ```mermaid
 erDiagram
@@ -96,6 +105,8 @@ erDiagram
     RESOURCE_FINDINGS }o--o| CHECK_RESULTS : sourced_from
     RESOURCES ||--o{ RESOURCE_RELATIONSHIPS : source
     RESOURCES ||--o{ RESOURCE_RELATIONSHIPS : target
+    HERDS ||--o{ DASHBOARD_ASSOCIATIONS : advertised_by
+    RESOURCES ||--o{ DASHBOARD_ASSOCIATIONS : advertised_by
 ```
 
 ## 3. Core Tables & Field Contracts
@@ -304,16 +315,11 @@ K9Ops stores no high-volume metric, log, or trace payloads in this table.
 | `version` | `INTEGER` | `NOT NULL DEFAULT 0` | Optimistic lock version |
 
 **Constraints:** `UNIQUE (resource_id, signal_type, backend_type, backend_ref)`.
-The backend owns metric/log/trace retention and deletion; K9Ops MUST display the configured
-effective retention for each source and MUST NOT imply that data is available beyond it.
-
-**Open question (blocking for §10.2 of the domain model):** the domain model requires K9Ops to
-display each source's *effective retention*. This document does not yet persist it. Two options
-remain to be decided: (a) query the backend live (Prometheus
-`--storage.tsdb.retention.time`, OpenSearch index settings, etc.) and cache in memory; or (b)
-add a `retention_policy_json` column to this table as operator-declared metadata. Until the
-decision is made, retention MUST be surfaced from a live query and labelled "as reported by the
-backend". See §15.
+The backend owns metric/log/trace retention and deletion (`DOMAIN-MODEL.md` §10.2). K9Ops stores
+no retention policy of its own and MUST NOT imply that backend data is available beyond what the
+backend itself retains. Surfacing each source's effective retention is not a domain requirement
+and no retention column exists; a future feature that needs it must define both the requirement
+and its persistence.
 
 ### 3.10 `herd_resources`
 
@@ -325,7 +331,7 @@ Many-to-many membership linking canonical resources to operational Herds and spe
 | `herd_id` | `UUID` | `NOT NULL, FK -> herds(id) ON DELETE CASCADE` | Target Herd |
 | `herd_environment_id` | `UUID` | `NULL` | Specific Environment scope (`NULL` means shared across all environments of the Herd) |
 | `resource_id` | `UUID` | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT` | Canonical Resource |
-| `role_in_herd` | `VARCHAR(24)` | `NOT NULL DEFAULT 'PRIMARY'` | Enum: `PRIMARY`, `DEPENDENCY`, `SHARED_INFRA` |
+| `role_in_herd` | `VARCHAR(24)` | `NOT NULL DEFAULT 'PRIMARY'` | Enum: `PRIMARY`, `DEPENDENCY`, `SHARED_INFRA` (`DOMAIN-MODEL.md` §3.5) |
 | `criticality` | `VARCHAR(16)` | `NOT NULL DEFAULT 'CRITICAL'` | Enum: `CRITICAL`, `IMPORTANT`, `OPTIONAL` (`DOMAIN-MODEL.md` §3.5) |
 | `active` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Set to `FALSE` when an ephemeral environment is archived |
 | `added_at` | `TIMESTAMPTZ` | `NOT NULL` | Association timestamp (UTC) |
@@ -404,14 +410,16 @@ whether it is a **health check** (contributes to `health_status` per §6.2 rule 
 | `summary` | `VARCHAR(500)` | `NOT NULL` | Concise human-readable finding |
 | `metrics_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Structured metrics (e.g., `cpuLoad1m`, `diskUsedPct`, `securityUpdatesCount`, `latencyMs`) |
 | `raw_excerpt` | `TEXT` | `NULL` | Bounded, secret-redacted diagnostic output (max 4 KB) |
-| `execution_location` | `VARCHAR(32)` | `NOT NULL DEFAULT 'CONTROL_PLANE'` | Where the check ran: `CONTROL_PLANE`, `LOCAL_COLLECTOR`, `REMOTE_PROBE`, `EXTERNAL_ENDPOINT` (`DOMAIN-MODEL.md` §8.3, §8.5) |
+| `execution_location` | `VARCHAR(32)` | `NOT NULL DEFAULT 'CONTROL_PLANE'` | Where the check ran: `CONTROL_PLANE`, `LOCAL_COLLECTOR`, `REMOTE_PROBE`, `EXTERNAL_ENDPOINT` (`DOMAIN-MODEL.md` §8.4, §8.6) |
 
 **Index:** `CREATE INDEX idx_check_results_check_observed ON check_results (check_id, observed_at DESC);`
 
 ### 3.13 `resource_findings`
 
 Normalized, per-item security and maintenance findings. A resource may hold multiple concurrent
-findings of different severity, relevance and remediation state (`DOMAIN-MODEL.md` §11). Raw
+findings of different severity, relevance and remediation state (`DOMAIN-MODEL.md` §11). A finding
+always belongs to exactly one resource: a condition affecting several resources is stored as one
+row per resource, correlated by `fingerprint` (§11 ruling). Raw
 aggregate counts remain available in `check_results.metrics_json`; this table is the durable,
 per-item record used for prioritisation and retention.
 
@@ -527,6 +535,42 @@ Future human-controlled, allowlisted infrastructure mutations (`constitution.md`
    CHECK ((approved_by_user_id IS NULL) = (approved_at IS NULL))
    ```
 
+### 3.15 `dashboard_associations`
+
+Contextual links from a Herd or a resource to a dashboard owned by an external observability
+platform. K9Ops stores the association only; it never stores dashboard definitions or telemetry
+(`DOMAIN-MODEL.md` §10.4). Contract rules: §10.
+
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 identifier |
+| `display_name` | `VARCHAR(200)` | `NOT NULL` | Operator-facing label |
+| `provider` | `VARCHAR(32)` | `NOT NULL` | Observability platform family, e.g. `GRAFANA` |
+| `external_url` | `VARCHAR(1024)` | `NULL` | Link target opened in a browser |
+| `external_identifier` | `VARCHAR(256)` | `NULL` | Provider-native dashboard identifier (uid, slug, numeric id) |
+| `herd_id` | `UUID` | `NULL, FK -> herds(id) ON DELETE CASCADE` | Herd scope |
+| `resource_id` | `UUID` | `NULL, FK -> resources(id) ON DELETE CASCADE` | Resource scope |
+| `parameters_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Non-secret contextual variables (env, region, filters) |
+| `description` | `TEXT` | `NULL` | Free-text note |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Creation timestamp (UTC) |
+| `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Last update timestamp (UTC) |
+| `version` | `INTEGER` | `NOT NULL DEFAULT 0` | Optimistic lock version |
+
+**Constraints:**
+
+- `CHECK (external_url IS NOT NULL OR external_identifier IS NOT NULL)` — an association must be
+  resolvable to a real dashboard.
+- `CHECK (herd_id IS NOT NULL OR resource_id IS NOT NULL)` — an association must have a scope.
+
+**Indexes:**
+
+- `CREATE INDEX idx_dashboard_associations_herd ON dashboard_associations (herd_id);`
+- `CREATE INDEX idx_dashboard_associations_resource ON dashboard_associations (resource_id);`
+
+`parameters_json` MUST NOT contain credentials, tokens or any other secret; secrets are
+referenced through `secret_ref` URIs (§1). Discovery of dashboards from an observability
+provider is later-phase; the MVP accepts manually configured associations only.
+
 ## 4. Domain Enumerations Reference
 
 - **`UserRole`**: `ADMIN` (full control + policy settings), `OPERATOR` (create/edit resources, request/approve ops), `VIEWER` (read-only access).
@@ -566,9 +610,17 @@ Future human-controlled, allowlisted infrastructure mutations (`constitution.md`
 
 - **`ResourceHealthStatus`**: `HEALTHY`, `DEGRADED`, `CRITICAL`, `UNREACHABLE`, `UNKNOWN`.
 
-- **`AggregateHealthStatus`**: `HEALTHY`, `DEGRADED`, `CRITICAL`, `UNKNOWN`. Resource `UNREACHABLE` contributes as `UNKNOWN` to Environment and Herd roll-ups.
+- **`AggregateHealthStatus`**: `HEALTHY`, `DEGRADED`, `CRITICAL`, `UNKNOWN`. There is deliberately no
+  aggregate `UNREACHABLE`: an Environment or Herd cannot be unreachable, only insufficiently
+  observed. Resource `UNREACHABLE` contributes as `UNKNOWN` to Environment and Herd roll-ups, and
+  reachability is reported as a separate per-resource fact (`DOMAIN-MODEL.md` §8.7).
 
 - **`Criticality`** (`herd_resources.criticality`; `DOMAIN-MODEL.md` §3.5): `CRITICAL`, `IMPORTANT`, `OPTIONAL`.
+
+- **`HerdRole`** (`herd_resources.role_in_herd`; `DOMAIN-MODEL.md` §3.5): `PRIMARY`, `DEPENDENCY`,
+  `SHARED_INFRA`. Orthogonal to `Criticality`: a resource can be a `PRIMARY` member of one Herd and
+  `SHARED_INFRA` in another, and a `SHARED_INFRA` membership is not evidence of shared management
+  authority.
 
 - **`SecurityStatus`**: `CLEAN`, `VULNERABLE`, `UNKNOWN`. Non-security updates affect `MaintenanceStatus`, not security status.
 
@@ -578,13 +630,13 @@ Future human-controlled, allowlisted infrastructure mutations (`constitution.md`
 
 - **`FindingKind`**: `OS_SECURITY_UPDATE`, `OS_UPDATE`, `VULNERABILITY`, `OUTDATED_VERSION`, `EXPIRING_CERTIFICATE`, `CONFIG_DRIFT`, `UNSUPPORTED_SOFTWARE`.
 
-- **`FindingSeverity`** (`DOMAIN-MODEL.md` §11): `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`. Independent of `ResourceHealthStatus` and notification severity.
+- **`FindingSeverity`** (`DOMAIN-MODEL.md` §11.1): `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `INFO`. Independent of `ResourceHealthStatus`, of criticality (`§3.5`) and of notification severity.
 
 - **`FindingStatus`**: `OPEN`, `RESOLVED`, `DISMISSED`, `SUPERSEDED`.
 
 - **`CheckResultStatus`**: `PASS`, `WARN`, `FAIL`, `ERROR`, `UNREACHABLE`, `SKIPPED`. Normalises to the domain-model result statuses `Passed`, `Warning`, `Failed`, `Unknown` per §8.
 
-- **`ExecutionLocation`**: `CONTROL_PLANE`, `LOCAL_COLLECTOR`, `REMOTE_PROBE`, `EXTERNAL_ENDPOINT`. A monitoring location is distinct from an Environment (`DOMAIN-MODEL.md` §8.5); it records where a Check actually ran, not where the target lives.
+- **`ExecutionLocation`**: `CONTROL_PLANE`, `LOCAL_COLLECTOR`, `REMOTE_PROBE`, `EXTERNAL_ENDPOINT`. A monitoring location is distinct from an Environment (`DOMAIN-MODEL.md` §8.6); it records where a Check actually ran, not where the target lives.
 
 - **`RelationshipProvenance`**: `MANUAL` (declared by a user), `DISCOVERED` (reported by an integration), `INFERRED` (derived from observations or configuration). Provenance is retained for every relationship (`DOMAIN-MODEL.md` §5.3).
 
@@ -621,8 +673,8 @@ accumulate, so an explicit ephemeral-retention procedure — scoped to resource 
 ephemeral — physically deletes pods absent for longer than
 `system_settings.ephemeral_resource_retention_days` (default 7) and records
 `RESOURCE_LIFECYCLE_CHANGED` per deletion. This is the one carve-out from the
-"no auto-delete on discovery absence" rule and is limited to resource types explicitly declared
-ephemeral.
+"no auto-delete on discovery absence" rule (`DOMAIN-MODEL.md` §13.1) and is limited to resource
+types explicitly declared ephemeral.
 
 ## 6. Health & Security Roll-Up Rules
 
@@ -630,13 +682,13 @@ Operational health, security status, and maintenance status remain strictly inde
 
 ### 6.1 Reachability & Check Staleness Rule
 
-1. If a resource belongs **only** to `UNREACHABLE_LOCAL` or `ARCHIVED` environments, scheduled active network probes MUST NOT run against it; if triggered manually, they record `status = 'SKIPPED'` with summary `"Target environment is unreachable by design"`. Such a resource's `health_status` remains `UNKNOWN` — an intentionally unreachable Environment MUST NOT produce a false `CRITICAL` incident (`DOMAIN-MODEL.md` §3.4, §8.6).
+1. If a resource belongs **only** to `UNREACHABLE_LOCAL` or `ARCHIVED` environments, scheduled active network probes MUST NOT run against it; if triggered manually, they record `status = 'SKIPPED'` with summary `"Target environment is unreachable by design"`. Such a resource's `health_status` remains `UNKNOWN` — an intentionally unreachable Environment MUST NOT produce a false `CRITICAL` incident (`DOMAIN-MODEL.md` §3.4, §8.7).
 
 2. Resources whose `lifecycle_state` is `INACTIVE` or `DECOMMISSIONED` are excluded from scheduled checks and active health roll-ups; their historical observations and relationships remain available.
 
 3. For an enabled check on an `ACTIVE`, `DIRECT_REACHABLE` resource, an absent latest result or a result older than `check.interval_seconds * 2` evaluates as `UNKNOWN` (missing or stale telemetry).
 
-4. For `PUSH_REPORTED` environments, a report is stale when it exceeds twice the **resolved reporting interval**. Resolution order, first non-NULL wins:
+4. For `PUSH_REPORTED` environments, a report is stale when it exceeds twice the **resolved reporting interval** (`DOMAIN-MODEL.md` §3.2). Resolution order, first non-NULL wins:
 
    1. `resources.reporting_interval_seconds`
    2. `herd_environments.push_reporting_interval_seconds` for the `PUSH_REPORTED` Environment(s) through which the resource reports (if several, the **shortest** interval wins — the most conservative staleness test)
@@ -680,7 +732,7 @@ Operational health, security status, and maintenance status remain strictly inde
 ### 6.3 Environment & Herd Health Aggregation (`DOMAIN-MODEL.md` §3.4)
 
 Roll-up in the read-only MVP uses **active membership criticality only** and does **not**
-traverse `resource_relationships`. Dependency-aware health assessment (`DOMAIN-MODEL.md` §8.6)
+traverse `resource_relationships`. Dependency-aware health assessment (`DOMAIN-MODEL.md` §8.7)
 is a later-phase capability, consistent with `DOMAIN-MODEL.md` §3.4.
 
 1. **Per-Environment Health (`herd_environments.health_status`):**
@@ -746,13 +798,13 @@ The existence of a vulnerability or an available update does not authorise an op
    - Operations targeting an `UNREACHABLE_LOCAL` environment cannot be dispatched to a remote SSH worker (`422 Unprocessable Entity`).
    - If `herd_environment_id` refers to a `PRODUCTION` environment with `require_staging_validation = true` and `validated_by_operation_id IS NULL`, the UI/API MUST surface an explicit warning (and optionally block unless an `ADMIN` overrides).
 
-3. **Approval Separation:** By default, `approver_user_id == requested_by_user_id` throws `SeparationOfDutiesViolationException` (`403 Forbidden`). When `system_settings.single_operator_mode == true`, self-approval succeeds, sets `self_approved = true`, and writes an `OP_SELF_APPROVED` audit event with `single_operator_override = true`.
+3. **Approval Separation:** By default, `approved_by_user_id == requested_by_user_id` throws `SeparationOfDutiesViolationException` (`403 Forbidden`). When `system_settings.single_operator_mode == true`, self-approval succeeds, sets `self_approved = true`, and writes an `OP_SELF_APPROVED` audit event with `single_operator_override = true`.
 
 4. **Allowlisted Parameters:** Each `operation_type` validates `parameters_json` against a strict JSON schema before persistence (e.g., `RESTART_SYSTEMD_UNIT` requires `unit` matching `^[a-zA-Z0-9_.@-]+\.service$`).
 
 5. **Post-Execution Verification:** After command exit `0`, the worker immediately re-runs the relevant health/package check on the target resource before transitioning to `SUCCEEDED`.
 
-## 8. Check Result Normalisation (`DOMAIN-MODEL.md` §8.4)
+## 8. Check Result Normalisation (`DOMAIN-MODEL.md` §8.5)
 
 The domain model defines four normalised Check result statuses. The persistence layer stores a
 finer-grained transport-level outcome so that diagnostics are not lost. The mapping is fixed and
@@ -765,7 +817,7 @@ MUST be applied wherever a result is presented or rolled up.
 | `FAIL` | `Failed` | The check ran and the observed state is a failure. |
 | `ERROR` | `Unknown` | The check could not produce a trustworthy observation (probe error, malformed output). |
 | `SKIPPED` | `Unknown` | The check did not run (unreachable-by-design environment, disabled check). |
-| `UNREACHABLE` | `Unknown` | The target did not respond. Retained as a distinct stored value because an unexpected `Unreachable` is operationally different from `Unknown`, but it contributes to roll-ups as `Unknown` (`DOMAIN-MODEL.md` §3.4, §8.6). |
+| `UNREACHABLE` | `Unknown` | The target did not respond. Retained as a distinct stored value because an unexpected `Unreachable` is operationally different from `Unknown`, but it contributes to roll-ups as `Unknown` (`DOMAIN-MODEL.md` §3.4, §8.7). |
 
 Rules:
 
@@ -796,23 +848,19 @@ Rules carried over from the domain model:
 4. Deduplication and correlation are progressive; `dedup_key` is the MVP-compatible hook.
 5. K9Ops is not an incident-management system; Notifications do not model escalation policies.
 
-## 10. Dashboard Associations (Phase 2+; not in the MVP)
+## 10. Dashboard Associations (Phase 1 — MVP)
 
 `DOMAIN-MODEL.md` §10.4 defines a Dashboard Association as a *reference* to an external
 dashboard, never a dashboard implementation and never a duplicate of a resource.
 
-| Concept | Reserved shape |
-|---|---|
-| `dashboard_associations` | `id` (UUIDv7), `display_name`, `provider`, `external_url` (nullable), `external_identifier` (nullable), `herd_id` (nullable), `resource_id` (nullable), `parameters_json`, `description`, `version` |
-
-Rules:
+Column contract: §3.15. Rules:
 
 1. At least one of `external_url` or `external_identifier` MUST be present.
 2. A Herd may have many associations; a resource may have its own. Both scopes may coexist.
 3. `parameters_json` holds contextual variables only. It MUST NOT contain credentials, tokens or
    any other secret; secrets are referenced through `secret_ref` URIs (§1).
-4. The initial implementation may accept manually configured URLs; discovery of dashboards from
-   an observability provider is later-phase.
+4. The MVP accepts manually configured URLs only; discovery of dashboards from an observability
+   provider is later-phase.
 
 ## 11. Deferred Relationship Types (Phase 2+)
 
@@ -914,10 +962,9 @@ that reviewers can trace them without re-deriving the mapping.
 
 ## 15. Open Questions
 
-1. **Observability source effective retention** (§3.9). The domain model requires K9Ops to
-   surface each source's effective retention. Persistence options remain open: (a) live query
-   with in-memory cache; (b) operator-declared `retention_policy_json` column. Until decided,
-   retention MUST be surfaced from a live query and labelled "as reported by the backend".
+1. **Observability source effective retention** (§3.9). Closed as out of scope: retention
+   display is not a domain requirement (`DOMAIN-MODEL.md` §10.2) and this document persists no
+   retention policy. Reopen only through a spec that states the requirement first.
 
 2. **`K8S_NODE` category.** This document maps `K8S_NODE` to `VIRTUAL` and carries the
    underlying nature in `attributes_json.nodeKind` (`physical` / `virtual`). The alternative
@@ -933,9 +980,11 @@ that reviewers can trace them without re-deriving the mapping.
    `finding_retention_days = 90`, `ephemeral_resource_retention_days = 7`. These are
    proposals; the values can be tuned once operational data is available.
 
-5. **Finding severity vocabulary.** `CRITICAL / HIGH / MEDIUM / LOW / INFO` is recorded here and
-   in `DOMAIN-MODEL.md` §11. If a simpler shared vocabulary with notifications
-   (`INFORMATION / WARNING / CRITICAL`) is preferred, both documents must change together.
+5. **Finding severity vocabulary.** Resolved. `DOMAIN-MODEL.md` §11.1 now defines the scale
+   (`CRITICAL / HIGH / MEDIUM / LOW / INFO`) as the domain vocabulary, independent of resource
+   health, of criticality and of authorisation. Notifications use their own delivery severity
+   (`INFORMATION / WARNING / CRITICAL`); the two are deliberately distinct and neither translates
+   automatically into the other.
 
 6. **Deferred scenario contracts** (§16). Exact storage and queue identities, monitoring-location
    persistence, certificate issuance history, per-dimension finding coverage, and the threshold
@@ -963,12 +1012,12 @@ before implementation. No live infrastructure has been checked by this analysis.
 | Image, deployment and schema drift | Findings can represent `OUTDATED_VERSION` or `CONFIG_DRIFT` when a trustworthy source exists | No prescribed comparison producer, release/migration history or deployment-state integration. Deployment-time dependencies do not automatically imply a runtime dependency. |
 | Backup freshness and restore evidence | Backup concepts are reserved in §12 | Backup domain is deferred. SSH, TCP, file timestamps or local persistence do not establish successful backup or recoverability. Unknown evidence remains unknown. |
 | Probe perspective | `check_results.execution_location` stores a broad location kind | It does not identify a particular probe, its network perspective or the executor used for `localhost` and private targets. Multiple network viewpoints require future contracts. |
-| Notifications and external dashboards | Reserved in §§9–10 | Not available in the MVP; findings and links must not be represented as already implemented notifications or dashboard integrations. |
+| Notifications and external dashboards | Dashboard associations are MVP (§3.15, §10); notifications are reserved in §9 | Notifications are not available in the MVP; findings must not be represented as already implemented notifications. Dashboard links are operator-configured references only, never live integrations. |
 
 ### 16.1 Candidate resource and identity contracts
 
 - **Certificate:** A future certificate resource represents an explicitly identified, stable
-  certificate use/slot. Its canonical key MUST be independent of hostname changes, certificate
+  certificate use/slot (`DOMAIN-MODEL.md` §4.2). Its canonical key MUST be independent of hostname changes, certificate
   fingerprint, public-key fingerprint and renewal; an allocated UUID or immutable operator
   identifier is a candidate. Track each observed issued certificate separately by the SHA-256
   fingerprint of its DER-encoded certificate, with public metadata such as issuer, serial,
@@ -1044,8 +1093,9 @@ missing reports as success. Existing MVP behavior remains unchanged until that s
   establish different claims. An application can pass a basic check while a user journey is
   broken; per-journey health and dependency propagation are not implemented by §6.3.
 - Per-resource checks are the MVP boundary. Relationship-scoped checks, multi-perspective
-  execution, synthetic journeys, backups and dashboard associations remain deferred even
-  when a reference scenario describes their desired outcome.
+  execution and synthetic journeys remain deferred, as do backups, even when a reference
+  scenario describes their desired outcome. Dashboard associations are MVP but stay
+  operator-configured references (§3.15).
 
 ### 16.4 Walkthrough traceability
 
@@ -1070,10 +1120,10 @@ observations fit but the stated outcome is not fully supported by the MVP.
 | Ping H — deployment or migration failure | Not supported | No deployment or migration history integration. |
 | ProSite A — site unreachable | Partial | Host, container and HTTP checks fit; a public endpoint result does not automatically set a separate application resource's health. |
 | ProSite B — database-backed pages fail | Partial | A safe HTTP assertion may detect a symptom; database identity, schema and private-network execution lack defined contracts. |
-| ProSite C — background work stops | Not supported | Worker liveness does not establish progress, queue durability or derived-data integrity. |
+| ProSite C — uploads, thumbnails and gallery archives stop moving | Not supported | Worker liveness does not establish queue progress or durability; the reference's `thumbnail_status` count is a genuine progress signal but no producer for it exists in the MVP. |
 | ProSite D — storage fills | Not supported | No backing-filesystem capacity or mount check. |
 | ProSite E — mail does not arrive | Not supported | Worker progress, SMTP acceptance and delivery require separate evidence. |
 | ProSite F — document rendering fails | Partial | An explicitly safe HTTP assertion may detect a failure, but rendering quality and application side effects need their own evidence. |
-| ProSite G — cross-Herd integration fails | Partial | A verified shared endpoint can be represented; authenticated use and capability-specific impact are not established. |
-| ProSite H — release or version drift | Partial | Findings can hold known drift, but no image-comparison, release-gate or migration producer exists. |
+| ProSite G — the self-unban page stops working | Partial | The cross-Herd endpoint and the shared resource are representable, and a per-resource finding surfaces in both Herds. No HMAC-signature verification exists, and the ban-lifting POST must never be exercised by a check. |
+| ProSite H — a deploy is blocked, or the worker drifts | Partial | Findings can hold known drift, but no image-comparison, release-gate or migration producer exists. |
 | ProSite I — stale security export | Not supported | Service liveness does not establish export freshness; no file-freshness check exists. |

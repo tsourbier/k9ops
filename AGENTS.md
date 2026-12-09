@@ -1,6 +1,6 @@
 # AGENTS.md — K9Ops Agent Rules
 
-Read `constitution.md`, `VISION.md`, `DOMAIN-MODEL.md`, and `DATA-MODEL.md` before writing code, migrations, tests, or plans.
+Read `constitution.md`, `VISION.md`, `DOMAIN-MODEL.md`, and `DATA-MODEL.md` before writing code, migrations, tests, or plans. `VISION.md` is the binding statement of product scope; `docs/CONCEPTS.md` holds the definitions and reasoning behind it — read it when a concept's meaning or an objective's full commitment matters, but it does not extend scope.
 
 ## Non-Negotiables
 

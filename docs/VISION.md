@@ -1,477 +1,189 @@
 # K9Ops — Product Vision
 
-**Infrastructure under control. Observe. Protect. Maintain.**
+**Operations under control. Observe. Protect. Maintain.**
 
-_Version 0.4 — Expanded resource model and AI-assisted operations_
+_Know what you operate. Understand how it connects. See what needs attention. Act with confidence._
+
+**Version 1.2** — consolidated from 0.4 and 0.5; explanatory depth split into [CONCEPTS.md](CONCEPTS.md).
+
+## Document authority
+
+This document binds scope; it is not the normative reference for behaviour.
+
+- [constitution.md](../.specify/memory/constitution.md) prevails over every other project document.
+- [DOMAIN-MODEL.md](DOMAIN-MODEL.md) owns vocabulary and conceptual structure.
+- [DATA-MODEL.md](DATA-MODEL.md) owns tables, identifiers, enums and persistence rules.
+- `specs/` owns the behaviour of an individual feature.
+- [CONCEPTS.md](CONCEPTS.md) holds the definitions behind §3 and the full statement of each objective in §4. It explains; it does not extend scope.
+
+Concepts are named in the domain model's terms and defer to it. `MUST`/`MUST NOT` appear only in scope boundaries and non-goals; directional statements use `SHOULD`/`MAY`. Identifiers such as `M-01`, `OUT-01` and `SC-01` exist to be cited by specifications, plans and tasks; their wording is stable and must not be renumbered.
 
 ## 1. What is K9Ops?
 
-K9Ops is an open-source, self-hosted infrastructure operations platform. It provides a unified operational view of the components belonging to each Herd, their relationships, their health and the issues requiring attention.
+K9Ops is an open-source, self-hosted **infrastructure operations and intelligence platform**: a unified operational view of the components needed to run an application, product or service — a **Herd** in K9Ops terminology — their relationships, their current condition and what requires attention.
 
-It connects infrastructure inventory, topology, configurable operational checks, operational assessments, notifications, security information and controlled maintenance operations into a coherent operational platform.
+It does not replace specialised monitoring, security or infrastructure management tools; it connects their information through a shared model of resources, relationships, dependencies and operational responsibilities, leaving metrics, dashboards and logs with the platforms built for them (§9).
 
-K9Ops helps operators answer fundamental questions:
+Its value is that context. A server can be healthy while the application depending on it is unavailable; a cluster can be operational while a critical dependency is failing; a container can be running while using a vulnerable image. A resource may be a physical component, a software service, an external API, a certificate or a service quota; K9Ops imposes no arbitrary limit on what can be represented or assessed.
 
-- What resources and services are relevant to the systems I operate?
-- How are they connected?
-- Which applications and services depend on which resources?
-- What is their current operational health?
-- What is outdated, vulnerable, misconfigured or approaching a critical limit?
-- What needs attention right now?
-- What actions can safely be taken to maintain or improve the system?
-
-K9Ops is not a monitoring system in the traditional sense. It does not attempt to collect, store or visualise all telemetry. Its purpose is to provide the operational context that connects resources, the tools that observe them and the people responsible for them.
-
-Its scope is deliberately broader than conventional infrastructure monitoring. A resource can be a physical component, a software service, an external API, a security certificate, a service quota or any other entity whose condition or lifecycle can affect the operational reliability of a Herd.
-
-K9Ops should not impose arbitrary limits on what can be represented or monitored. Operators decide what matters to their systems and how those conditions should be observed.
-
-Its purpose is not only to tell operators what is happening, but also to help them understand what should be done and to carry out the necessary actions safely.
-
-### 1.1 K9Ops complements observability platforms
-
-**K9Ops complements specialised observability platforms; it does not replace them.**
-
-In particular:
-
-- Prometheus and compatible systems remain responsible for metrics collection and time-series storage.
-- Grafana remains responsible for dashboard creation and detailed telemetry visualisation.
-- OpenSearch and similar systems remain responsible for log storage and analysis.
-
-K9Ops integrates with these systems and correlates their information with its own resource model. It may query them, reference their data and link to their interfaces, but it does not take ownership of their responsibilities.
-
-K9Ops should not become another Prometheus, Grafana or OpenSearch.
-
-Its distinctive value is the operational context that connects all these tools and resources: what exists, how it relates, what matters for each component and what requires attention.
+It answers: what do I operate; how is it connected; what depends on what; what is outdated, vulnerable, misconfigured or near a limit; what needs attention now; what is the impact; and what can be done safely.
 
 ## 2. The problem
 
-Modern IT systems are heterogeneous and increasingly depend on resources that extend well beyond the traditional boundaries of infrastructure.
+Modern systems depend on resources far beyond traditional infrastructure boundaries: servers and virtual machines, containers and clusters, databases and brokers, network and DNS, certificates and licences, third-party APIs and SaaS services, quotas, rate limits and AI token budgets.
 
-An application may depend on:
-
-- Bare-metal servers and virtual machines.
-- Physical components such as disks, network interfaces and storage systems.
-- Legacy operating systems and traditional application stacks.
-- Containers and container runtimes.
-- Kubernetes clusters, nodes and pods.
-- Databases, caches and message brokers.
-- Microservices and internal APIs.
-- Network infrastructure, DNS and external service providers.
-- TLS certificates, domains, credentials and software licences.
-- Third-party APIs, SaaS services and cloud resources.
-- Service quotas, API rate limits and AI provider token budgets.
-
-These components and dependencies are frequently monitored and administered through separate tools, or are not monitored at all.
-
-Operators must therefore combine information from multiple sources to understand their systems, identify problems and perform maintenance.
-
-A server can be healthy while the application depending on it is unavailable. A Kubernetes cluster can be operational while a critical external dependency is failing. A container can be running while using a vulnerable or outdated image.
-
-Likewise, an application can be functioning correctly while its TLS certificate is about to expire, its external API quota is nearly exhausted or its AI provider token budget is running low.
-
-A physical hardware failure, a full disk, an expiring certificate, an exhausted API quota and a failing third-party service can all threaten the same application.
-
-The nature of the failure is different, but the operational need is the same: identify the affected resource, understand its relevance and dependencies, assess the consequences and decide what needs attention.
-
-Identifying an outdated or failing resource is only part of the problem. Operators must also determine its impact, identify an appropriate response, execute it safely where possible and verify that the system remains operational.
-
-K9Ops aims to bridge this gap by connecting infrastructure knowledge, configurable operational checks, security and lifecycle information, and controlled resource management, while leaving detailed telemetry collection and analysis to the specialised systems that already do it well.
+These are administered through separate tools, or not monitored at all, so operators must combine information from many sources. Their failure modes differ in nature — hardware degradation, a full disk, an expiring certificate, an exhausted quota, a failing third party — and can threaten the same application, which may be working correctly while one of them already is not. Finding the failing resource is only part of the problem: operators must determine the impact, choose a response, execute it safely and verify the outcome.
 
 ## 3. Core concepts
 
-### 3.1 Herds
+Seven concepts shape the product: **Herd**, **Resource**, **Relationship**, **ownership / dependency / observability / management authority**, **Observation / Check / Check execution / Check result**, **health assessment**, and **Finding / Notification**.
 
-A Herd is a logical operational scope representing an application, project, product, service or infrastructure environment.
-
-Examples include:
-
-- An application and all the resources it relies on.
-- A production environment.
-- A development platform.
-- A Kubernetes-based application ecosystem.
-- K9Ops itself.
-
-A Herd provides an operational scope within which resources, dependencies, health, notifications and maintenance activities can be understood.
-
-A Herd does not necessarily own or control all the resources it depends on. It may rely on shared infrastructure, externally managed services or third-party providers while still needing to monitor their availability and operational health.
-
-A single Herd may span several Environments, such as `testing`, `staging` and `production`, without duplicating its identity or the resources it shares. Environments provide operational context, reachability posture and change-control boundaries; they are not separate Herds.
-
-The Herd is the primary organisational concept of K9Ops.
-
-### 3.2 Resources
-
-A Resource represents any identifiable entity whose condition, availability, configuration, lifecycle or behaviour matters to the operational health of a Herd.
-
-This definition is deliberately broad. K9Ops must not restrict Resources to predefined infrastructure categories or technologies.
-
-Examples include:
-
-- **Physical resources:** servers, processors, disks, power supplies, network interfaces, routers and storage systems.
-- **Virtual and runtime resources:** virtual machines, hypervisors, container hosts, containers, Kubernetes clusters, namespaces, nodes and pods.
-- **Software resources:** operating systems, installed packages, applications, processes, microservices, APIs, databases and message brokers.
-- **Network and connectivity resources:** domains, DNS zones, endpoints, network routes and external connectivity.
-- **Security and lifecycle resources:** TLS certificates, credentials, signing keys, software licences and other time-limited or security-sensitive assets.
-- **External services:** SaaS subscriptions, third-party APIs, cloud services, provider accounts and externally managed infrastructure.
-- **Operational and service-related resources:** API quotas, rate limits, storage allocations, backup policies, AI model endpoints and token budgets.
-- **Conceptual resources:** logical services or components that may represent a system before its implementation is fully known.
-
-These examples are illustrative, not exhaustive.
-
-A token budget, for instance, can be a Resource when exhausting it would prevent an application from using an AI service. A certificate can be a Resource because its expiration can interrupt secure communication. A disk can be a Resource because its failure or exhaustion can affect several applications.
-
-The relevant question is not whether something looks like traditional infrastructure, but whether it has an operational identity or condition worth observing, managing or relating to other resources.
-
-The resource model must therefore remain extensible and technology-independent.
-
-Each real-world Resource should have a canonical identity within K9Ops, avoiding duplication when it is shared by several applications or Herds.
-
-Resources may have different capabilities depending on their nature, accessibility and management authority. Some can be actively maintained by K9Ops; others may only be monitored. Some may only expose a limited set of observations or checks.
-
-K9Ops should provide built-in support for common resource types and operational use cases, while allowing less common or entirely specific resources to be represented and monitored through extensible definitions and integrations.
-
-### 3.3 Relationships
-
-Infrastructure and operational systems are not simply hierarchies. Resources interact, contain one another, depend on one another and provide services to one another.
-
-K9Ops models these relationships explicitly.
-
-Examples include:
-
-- A cluster contains nodes.
-- A node runs pods.
-- A pod contains containers.
-- A server hosts containers.
-- A microservice communicates with another service.
-- An application depends on a database.
-- A Herd relies on an external DNS provider.
-- An application depends on an external AI provider and its available service quota.
-
-Relationships must distinguish between structural containment, deployment, dependency, communication and other operational associations.
-
-The model must also accommodate logical relationships that do not represent physical or technical containment.
-
-### 3.4 Ownership, dependency and observability
-
-These are independent concepts.
-
-A resource can be owned by one infrastructure team, used by several applications and monitored for the benefit of multiple Herds.
-
-For example, an external DNS provider may be critical to an application without being owned or administered by that application.
-
-K9Ops must distinguish:
-
-- **Ownership:** who is administratively responsible for a resource.
-- **Dependency:** which resources or Herds rely on it.
-- **Observability:** what should be monitored and for which operational purpose.
-- **Management authority:** which users or systems are authorised to perform operations on it.
-
-A resource can therefore be monitored without being managed by K9Ops.
-
-### 3.5 Operational health
-
-K9Ops should provide a coherent view of health at multiple levels:
-
-- Resource health: is an individual component functioning or within its relevant operational limits?
-- Dependency health: can a consumer successfully use a dependency?
-- Herd health: is the application ecosystem operational?
-
-Health is an assessment, not an intrinsic property of a resource. It is derived from configured checks, available observations, dependencies and operational context.
-
-Herd health should take dependencies and relevance into account rather than simply aggregating the status of its servers. Missing or stale information must not be silently interpreted as healthy.
-
-Operational health must remain distinct from security status and maintenance status. A resource may be operationally healthy while exposed to a critical vulnerability, or degraded while fully patched. K9Ops must present these dimensions separately rather than collapsing them into a single status.
-
-### 3.6 Notifications
-
-A Notification is a human-readable operational message indicating that an event, condition or finding deserves attention.
-
-Notifications may originate from K9Ops itself, from failed or degraded checks, from security and maintenance findings, from resource lifecycle changes, from failed maintenance operations or from external monitoring systems.
-
-Notifications are associated with the most relevant resource, relationship, Herd or Environment whenever that association is known. Users can read, acknowledge and resolve them, with read state tracked per user.
-
-K9Ops provides a unified operational inbox. It does not, by itself, aim to become a complete incident-management platform.
+Definitions are in [CONCEPTS.md](CONCEPTS.md) Part II and, normatively, in [DOMAIN-MODEL.md](DOMAIN-MODEL.md) from §3. Three points hold throughout: observing a Resource never implies authority to change it; a Check result (`Passed`, `Warning`, `Failed`, `Unknown`) is not a health state (`Healthy`, `Degraded`, `Critical`, `Unreachable`, `Unknown`), and missing or stale information is never silently healthy; and criticality is per Herd membership, not Finding severity.
 
 ## 4. Product objectives
 
-K9Ops aims to provide eight complementary capabilities.
+Eight complementary capabilities, each stated in full in [CONCEPTS.md](CONCEPTS.md) Part III. Their binding commitments:
 
-### 4.1 Infrastructure and operational inventory and topology
+| Objective | Binding commitment |
+|---|---|
+| 4.1 Inventory and topology | Extensible inventory of Resources and Relationships, manual and discovery-populated. Discovery complements inventory and never grants Herd membership or management authority by itself. An interactive topology is a primary interface, not a secondary report. |
+| 4.2 Operational checks | Independently defined, reusable, and Resource-scoped in the first release. Definition, execution and result stay distinct (`DATA-MODEL.md` §3.12); definition versioning must be specified in the data model before a feature relies on it. Custom mechanisms are bounded by explicit execution constraints and never receive privileged access implicitly. |
+| 4.3 External observability | Reference-only in the MVP: nothing is queried, proxied, embedded or polled, and an unreachable dashboard never affects health. |
+| 4.4 Notifications | A global inbox plus Herd and Resource views with per-user read state. Absent from the read-only MVP (`OUT-01`); until then conditions surface through health, Findings and Check results. |
+| 4.5 Security and lifecycle intelligence | Integrates established inspection and scanning tools rather than reimplementing them. The MVP gate below is normative. |
+| 4.6 Management and maintenance | Outside the read-only MVP; a later phase. Then: dependency- and criticality-aware, protected by permissions, policies, approvals and audit, with no autonomous production changes by default. |
+| 4.7 Self-observation | K9Ops monitors its own deployment as a system-managed Herd modelled with the same Resource model; external monitoring and recovery must remain possible when the installation itself is unavailable. |
+| 4.8 AI-assisted operations | The AI stays outside the trust boundary: K9Ops calls no AI provider, holds no credentials for one and sends it no operational data. Imported documents are untrusted input. Generating Check implementations that K9Ops executes is deferred (`OUT-09`). |
 
-Maintain a coherent inventory of operational resources and their relationships.
+### The MVP gate: consume, do not inspect
 
-The model must accommodate heterogeneous resources: physical and virtual infrastructure, applications, containers, databases, network equipment, security assets, external services and other operationally relevant entities.
+**In the read-only MVP, K9Ops does not inspect Resources itself for security or lifecycle purposes.**
 
-Users should be able to describe resources manually, discover them automatically and progressively enrich the model through integrations.
+It uses the output of tools that already exist. The Software Bill of Materials is the primary mechanism: an operator associates an SBOM with a Resource, and K9Ops evaluates the components it declares against vulnerability information and produces Findings. Because an SBOM is a standard, tool-independent description of software components, any scanner or build pipeline can produce one.
 
-Resources may be shared across Herds and Environments without duplication, thanks to a canonical identity.
+K9Ops records the SBOM's provenance and the time it was produced, so Findings are read against a known snapshot and a stale SBOM is visible as such rather than silently treated as current.
 
-The resulting topology should help operators understand both the physical or logical structure and the dependencies between components, at different levels of abstraction.
-
-An interactive graphical view is a primary interface of K9Ops, not a secondary report. It should let operators navigate from high-level logical components down to implementation details, and identify which components require attention.
-
-### 4.2 Configurable operational checks
-
-Users define which checks are relevant to each resource. K9Ops does not impose a universal monitoring configuration.
-
-A check evaluates an operational condition, regardless of the nature of the underlying resource or the technology used to observe it.
-
-Checks should be able to evaluate conditions such as:
-
-- Hardware health and resource capacity.
-- Software availability, versions and security updates.
-- Application and API availability, latency and functional behaviour.
-- Certificate, domain and licence expiration.
-- Service quotas, rate limits and remaining consumption budgets.
-- Database health, replication and storage capacity.
-- Backup status and recovery verification.
-- External service availability and contractual or operational limits.
-
-These examples are not an exhaustive catalogue. Operators must be able to define checks for resources and conditions that K9Ops does not explicitly anticipate.
-
-A resource may have zero, one or multiple checks. Checks may also target relationships and entire Herds, for example to evaluate a connection between two components or the end-to-end behaviour of an operational scope.
-
-K9Ops provides reusable check templates and integrations for common use cases to reduce effort, without forcing them on every resource.
-
-Checks can use different mechanisms, including HTTP endpoints, scripts, SSH commands, Prometheus queries and external integrations. New mechanisms should be incorporable without redesigning the core model.
-
-K9Ops should also make it practical to create checks for less common resources, including through AI-assisted generation of check implementations.
-
-K9Ops normalises check results to provide a consistent operational snapshot, independently of the underlying technology. It retains enough result history to understand changes and support troubleshooting, but it does not collect or store all underlying telemetry.
-
-### 4.3 External observability integration
-
-Users can associate Grafana dashboards and other external observability resources with Herds and individual Resources.
-
-K9Ops provides contextual access to those tools: from a resource or a Herd, an operator can reach the relevant dashboard or external system directly.
-
-Deeper integration can evolve over time, but the initial concept should remain lightweight. K9Ops does not require users to create or maintain their dashboards within K9Ops, and dashboard design and telemetry visualisation remain the responsibility of the external platform.
-
-### 4.4 Notifications
-
-K9Ops brings together actionable information from its own checks, maintenance operations, security findings and external monitoring systems.
-
-Notifications are associated with relevant resources and Herds where possible, and are discoverable through a global inbox as well as through Herd and resource views.
-
-Users can read, acknowledge and resolve notifications. Repeated reports of the same condition should progressively be deduplicated and correlated rather than overwhelming operators.
-
-K9Ops provides a unified operational inbox without necessarily becoming a full incident-management platform.
-
-### 4.5 Security and lifecycle intelligence
-
-Understand the operational state, security posture and lifecycle of resources.
-
-Identify issues such as:
-
-- Outdated operating-system packages.
-- Available software and security updates.
-- Vulnerable software dependencies.
-- Container image vulnerabilities.
-- Exposed or misconfigured services.
-- Configuration drift.
-- Expiring certificates, credentials and licences.
-- Unsupported or end-of-life software.
-- Approaching service quotas and operational limits.
-
-Where possible, relate findings to the resources and Herds affected.
-
-Help operators prioritise remediation according to security risk, operational importance and dependency impact.
-
-### 4.6 Resource management and maintenance
-
-Resource management is a long-term capability of K9Ops, but state-changing maintenance is outside the read-only MVP and will be introduced only in a later phase.
-
-The platform should progressively support the lifecycle of resources, including:
-
-- Inspecting installed software and available updates.
-- Updating operating systems, packages and container images.
-- Managing configuration and detecting configuration drift.
-- Performing controlled maintenance operations.
-- Tracking operation execution and results.
-- Verifying the health of resources after changes.
-- Supporting recovery or rollback where technically possible.
-
-Operations must account for dependencies and potential impact on other resources and Herds.
-
-K9Ops should provide appropriate safeguards through permissions, policies, approvals and audit trails.
-
-Autonomous production changes must not be enabled by default.
-
-### 4.7 Infrastructure self-observation and self-management
-
-K9Ops must be able to monitor its own deployment. Self-management is a later-phase capability and is not part of the read-only MVP.
-
-The initial installation should create a dedicated system-managed Herd representing the infrastructure on which K9Ops runs.
-
-Whether deployed on a single server or across several nodes, its own components should be represented using the same resource model as any other infrastructure.
-
-K9Ops should eventually demonstrate its capabilities by operating on itself, subject to the same safeguards as operations on other managed infrastructure.
-
-However, recovery and external monitoring mechanisms must remain possible when the K9Ops installation itself is unavailable.
-
-### 4.8 AI-assisted operations
-
-K9Ops should progressively integrate AI capabilities to help operators describe, create, understand and manage operational checks and infrastructure.
-
-AI should make the platform's flexibility practical: operators should not need to become developers of every possible integration or check.
-
-Initial capabilities should include reusable, context-aware prompt templates that help generate custom check implementations using external or local AI assistants.
-
-These prompts should provide the relevant context, expected check interface, result format, execution constraints and security requirements. They should help produce implementations that can be reviewed, tested and integrated into K9Ops.
-
-Future capabilities may include:
-
-- Direct AI-assisted generation and configuration of checks.
-- Natural-language descriptions of operational conditions.
-- Assistance with check configuration, thresholds and result interpretation.
-- Explanation of health assessments, notifications and security findings.
-- Investigation suggestions and dependency impact analysis.
-- Maintenance planning and remediation recommendations.
-- Assistance in understanding operational changes and their consequences.
-
-AI-generated code and configurations must remain subject to validation, testing and appropriate security controls. Generated checks must not automatically receive privileged access to infrastructure.
-
-AI must not bypass K9Ops authentication, permissions, management authority, policies or approval requirements.
-
-AI capabilities should remain optional. K9Ops must continue to function without an external AI provider, and users must retain control over what information, if any, is shared with AI systems.
+K9Ops may perform lightweight, read-only remote queries to establish basic Resource identity, availability, configuration and operational state. Those are inventory and health observations, not security analysis. Findings carry a severity and relate to the affected Resource (`DOMAIN-MODEL.md` §11.1).
 
 ## 5. Target users
 
-K9Ops primarily targets:
+Independent and small-team system administrators, infrastructure, DevOps and DevSecOps engineers, and developers who operate their own production environments.
 
-- Independent system administrators and infrastructure engineers.
-- DevOps and DevSecOps engineers.
-- Small and medium-sized technical teams.
-- Developers operating their own production environments.
-- Organisations managing heterogeneous or evolving infrastructure.
-
-It should remain useful for a single operator managing a few servers while providing an architecture capable of evolving towards larger, multi-user environments.
+K9Ops must stay useful to a single operator managing a few servers while its architecture evolves towards multi-user environments, and running it must not require a dedicated operations team. Roles and permissions are in `DOMAIN-MODEL.md` §7.3.
 
 ## 6. Product principles
 
-### Open source first
+These rules hold across every capability.
 
-K9Ops is an open-source project distributed under the Apache License 2.0.
-
-Its core functionality must not depend on proprietary services or mandatory commercial subscriptions.
-
-### Self-hosted
-
-Users retain control over their infrastructure data, monitoring information, credentials and operational decisions.
-
-K9Ops is designed to run within infrastructure controlled by its operators.
-
-### Technology and resource agnostic
-
-K9Ops must accommodate heterogeneous environments rather than impose a single infrastructure technology, resource category or deployment model.
-
-Legacy servers and traditional application stacks are as important as modern containerised and cloud-native infrastructure.
-
-The resource model must remain open to operationally relevant entities beyond conventional IT infrastructure. K9Ops should not require a resource to belong to a predefined category before it can be represented or monitored.
-
-### Agentless by default
-
-Remote infrastructure management should initially rely on standard protocols and established tools, particularly SSH and Ansible.
-
-Dedicated agents may be introduced when a concrete technical requirement justifies them.
-
-### Security by design
-
-Security, least privilege, access control, secrets management and auditability are fundamental architectural requirements.
-
-### Human-controlled operations
-
-K9Ops assists operators and may automate repetitive tasks, but consequential production operations must remain subject to explicit policies and appropriate human control.
-
-### Extensible architecture
-
-New resource types, check mechanisms, observability integrations, infrastructure providers and secrets-management systems should be incorporable without redesigning the core domain model.
-
-The platform should provide ready-made support for common use cases while remaining open to less common and user-specific requirements.
-
-### Integration over duplication
-
-K9Ops integrates with established systems rather than reimplementing them. Metrics, logs, tracing and dashboards remain the responsibility of the platforms designed for them; K9Ops correlates their information with its own resource model.
-
-This applies equally to backup: K9Ops should integrate with existing backup solutions rather than build a proprietary backup engine.
-
-### Configurable, not prescriptive
-
-Users decide which operational conditions matter for their resources, relationships and Herds. K9Ops provides reusable building blocks, integrations and sensible defaults, but does not impose a universal monitoring configuration.
-
-### AI as an assistant, not a dependency
-
-AI should augment the operator's understanding and productivity, not become a mandatory component of the platform.
-
-K9Ops should support local and external AI providers through an extensible integration approach.
-
-Users retain control over which information is shared with AI systems. Infrastructure credentials and other secrets must never be exposed to AI providers as part of ordinary assistance.
-
-AI-generated code, configurations and recommendations must be treated as proposals requiring appropriate validation. AI must never bypass operational permissions, policies or approval requirements.
-
-Core monitoring, health assessment and security controls must remain deterministic, testable and functional without AI.
-
-### Operational simplicity
-
-K9Ops must remain manageable by a technically proficient single operator, even as its capabilities evolve.
-
-New features, integrations and automation must justify their operational complexity with measurable value. Optional integrations must not become mandatory dependencies for the core platform.
+- **Open source first.** Apache License 2.0; core function needs no proprietary service or paid subscription.
+- **Self-hosted.** Runs in infrastructure its operators control.
+- **Technology and resource agnostic.** No imposed technology, resource category or deployment model (§3).
+- **Agentless by default.** SSH and Ansible first; agents only when a concrete requirement justifies them.
+- **Security by design.** Least privilege, secrets management and auditability are architectural; secrets never reach plain configuration, logs or audit records (Constitution II, IV, V prevail).
+- **Human-controlled operations.** Read-only by default; state changes need explicit authorisation, allowlisted targets and commands, and an immutable audit record (Constitution III, §4).
+- **Extensible architecture.** New Resource types, Check mechanisms and integrations must not require redesigning the domain model.
+- **Integration over duplication.** Metrics, logs, tracing, dashboards, backup and scanning stay with the platforms built for them (§9).
+- **Configurable, not prescriptive.** Users decide what matters; K9Ops supplies building blocks, integrations and defaults.
+- **AI as an assistant, not a dependency.** Monitoring, assessment and security controls stay deterministic and functional without an AI provider; credentials are never exposed to AI providers; AI output never bypasses permissions, policies or approvals (§4).
+- **Operational simplicity.** One proficient operator must remain able to run it; new complexity must justify itself.
+- **Transparent assessment.** Operators can see why an assessment was made, with coverage and information quality alongside it.
+- **Distributed and resilient operation.** No assumption of central reachability; partial connectivity is tolerated, so one unavailable component does not prevent observing unrelated infrastructure.
 
 ## 7. Initial scope — MVP
 
-The first usable version should demonstrate the complete basic workflow of describing and observing heterogeneous resources. It MUST NOT perform state-changing maintenance on managed infrastructure.
+The first usable version should demonstrate the complete basic workflow of describing and observing heterogeneous Resources. It **MUST NOT** perform state-changing maintenance on managed infrastructure (§7.5).
+
+The MVP should favour a small number of well-integrated capabilities over a large collection of incomplete integrations.
+
+The identifiers below (`M-01`, `OUT-01`, `SC-01`) are the stable handles that specifications should cite.
+
+### 7.1 Foundation — M-01 to M-06
 
 The MVP should allow an administrator to:
 
-1. Install and configure a K9Ops instance.
-2. Authenticate and manage multiple users with distinct permissions.
-3. Create and manage Herds.
-4. Register infrastructure and other supported operational resources.
-5. Define relationships between resources and Herds.
-6. Register a remote Debian server using SSH.
-7. Collect basic infrastructure health and availability information.
-8. Inspect installed software and available operating-system updates.
-9. Identify outdated packages and relevant security updates.
-10. Define and execute configurable checks using the initial supported mechanisms.
-11. Use reusable prompt templates to help generate custom check implementations with an external or local AI assistant.
-12. Visualise the resources and their relationships.
-13. Monitor the infrastructure running K9Ops itself.
+- **M-01** — Install and configure a K9Ops instance.
+- **M-02** — Authenticate and manage multiple users with distinct permissions.
+- **M-03** — Create and manage Herds.
+- **M-04** — Register infrastructure and other supported operational Resources.
+- **M-05** — Define Relationships between Resources and Herds.
+- **M-06** — Maintain canonical Resource identities and avoid duplication.
 
-The initial resource types and check mechanisms should cover common use cases. The underlying model should not prevent the addition of other resource types or check mechanisms in subsequent phases.
+### 7.2 Operational observation — M-07 to M-12
 
-AI prompt templates are an initial assistance capability. Direct AI integration, automated code generation and advanced AI-assisted analysis are subsequent objectives.
+The MVP should allow an administrator to:
 
-The initial implementation should favour a small number of well-integrated capabilities over a large collection of incomplete integrations.
+- **M-07** — Register a remote Debian server using SSH.
+- **M-08** — Collect basic infrastructure health and availability information.
+- **M-09** — Inspect installed software and available operating-system updates.
+- **M-10** — Define and execute configurable Checks using the initial supported mechanisms.
+- **M-11** — Inspect Check executions, normalised results and relevant history.
+- **M-12** — Produce basic Resource and Herd health assessments.
 
-The first release is intentionally read-only with respect to managed infrastructure. Controlled maintenance operations, including updates, restarts, remediation and rollback, require a later specification and phase.
+The initial integration should demonstrate the complete observation-to-assessment workflow, rather than simply collect isolated server information.
 
-Advanced vulnerability analysis, sophisticated automatic discovery, complex dependency analysis and autonomous maintenance are subsequent objectives.
+### 7.3 Operational context — M-13 to M-16
+
+The MVP should allow an administrator to:
+
+- **M-13** — Visualise Resources and their Relationships through an interactive topology.
+- **M-14** — Navigate between Herds, Resources and their dependencies.
+- **M-15** — Associate external observability dashboards with Herds and Resources, using manually configured links.
+- **M-16** — Identify Resources requiring attention and understand their operational context.
+
+### 7.4 Initial intelligence and extensibility — M-17 to M-20
+
+The MVP should progressively support:
+
+- **M-17** — Recording security and lifecycle Findings associated with Resources.
+- **M-18** — Associating SBOMs with Resources and performing initial vulnerability evaluation.
+- **M-19** — Using reusable prompt templates to draft an inventory of Herds, Resources and Relationships with an external or local AI assistant, and importing the resulting document after validation and review.
+- **M-20** — Monitoring the infrastructure running K9Ops itself.
+
+M-19 is included because the operator's assistant does the generating; K9Ops only validates and imports a document, so no code executes on managed hosts. Check-generation templates are deferred (`OUT-09`).
+
+### 7.5 Explicit MVP boundaries
+
+The initial release is intentionally read-only with respect to managed infrastructure. K9Ops may perform read-only queries and execute authorised observation Checks, but it **MUST NOT** modify the configuration or state of managed infrastructure.
+
+The MVP does not require:
+
+- **OUT-01** — A full notification and incident-management system.
+- **OUT-02** — Automated maintenance or remediation.
+- **OUT-03** — Autonomous production operations.
+- **OUT-04** — Advanced dependency impact analysis.
+- **OUT-05** — Comprehensive automatic discovery.
+- **OUT-06** — Direct AI provider integration.
+- **OUT-07** — Advanced vulnerability prioritisation.
+- **OUT-08** — Complex distributed deployment orchestration.
+- **OUT-09** — AI-assisted generation of Check implementations that K9Ops executes on managed hosts.
+
+The model must not prevent adding Resource types or Check mechanisms in later phases; deliberate maintenance operations require a later specification and phase.
+
+### 7.6 MVP success criteria
+
+- **SC-01** — An operator can represent an application and its heterogeneous infrastructure within a Herd.
+- **SC-02** — A Resource can be shared by multiple Herds without duplicating its identity.
+- **SC-03** — Relationships provide meaningful operational context.
+- **SC-04** — A remote Resource can be observed through a supported integration.
+- **SC-05** — Configurable Checks produce consistent and interpretable results.
+- **SC-06** — Missing, stale and failed observations are distinguishable from healthy conditions.
+- **SC-07** — Resource and Herd assessments reflect available operational context.
+- **SC-08** — An operator can navigate from a Herd to the Resources and dependencies that affect it.
+- **SC-09** — The platform remains usable without any AI provider or specialised external observability platform.
 
 ## 8. Long-term direction
 
-K9Ops should progressively evolve into an infrastructure operations and intelligence platform.
+K9Ops should evolve into an infrastructure operations and intelligence platform: understanding not only whether systems are healthy, but why, what is at risk, what should be updated and what an action might cost — bringing together failure points as different as hardware degradation, vulnerabilities, expiring certificates, exhausted quotas and provider limitations. AI should help operators make sense of that complexity while deterministic Checks, explicit policies and human-controlled operations remain the foundation of trust.
 
-Potential future capabilities include:
+Most of what this implies is argued in §4. Stated nowhere else: broader Resource and integration ecosystems, dependency-aware incident analysis, and contextual assistance across heterogeneous Resources and external systems.
 
-- Automatic infrastructure and topology discovery.
-- Broader resource and integration ecosystems.
-- Dependency-aware incident analysis.
-- Security posture assessment and vulnerability correlation.
-- Configuration drift detection and remediation.
-- Software lifecycle and end-of-life management.
-- Maintenance planning and orchestration.
-- Impact analysis before infrastructure changes.
-- Policy-driven automation.
-- Direct AI-assisted check generation and configuration.
-- AI-assisted operational investigation, explanation and remediation planning.
-- Contextual assistance across heterogeneous resources and external systems.
+1. **Know:** represent Resources, Relationships and operational responsibilities.
+2. **Observe:** collect information and evaluate operational conditions.
+3. **Understand:** assess health, identify Findings and determine dependency impact.
+4. **Act:** notify operators, plan maintenance and perform controlled operations.
+5. **Improve:** use operational knowledge and optional AI assistance to improve decisions.
 
-The long-term ambition is to help operators understand not only whether their systems are healthy, but also why they are healthy or unhealthy, what is at risk, what should be updated and what consequences an action might have.
-
-K9Ops should be able to bring together failure points that are very different in nature, from physical hardware degradation to software vulnerabilities, expiring certificates, exhausted service quotas and external provider limitations.
-
-AI should help operators make sense of this complexity, while deterministic checks, explicit policies and human-controlled operations remain the foundation of trust.
+Each stage builds on the previous: advanced automation depends on a trustworthy inventory, meaningful observations and reliable assessments.
 
 ## 9. What K9Ops is not
 
@@ -485,18 +197,16 @@ It is not:
 - A replacement for Grafana or other dashboard and visualisation platforms.
 - A replacement for OpenSearch or other log storage and analysis platforms.
 - A configuration-management system competing with Ansible.
+- A vulnerability scanning engine replacing specialised security tools.
+- A proprietary backup engine.
 - An autonomous system with unrestricted access to production infrastructure.
 - A mandatory centralised SaaS platform.
 - An AI-dependent platform that stops functioning when an AI provider is unavailable.
 
-Instead, K9Ops aims to provide the coherent operational layer connecting these technologies and making their combined state understandable and manageable.
-
-Its distinctive value is not the depth of any single observation, but the operational context that connects all of them.
+Instead, K9Ops provides the coherent operational context that connects these technologies and makes their combined state understandable — value that lies not in the depth of any single observation but in the connections between all of them.
 
 ## 10. The guiding principle
 
-**Know what you operate. Understand how it connects. See what needs attention. Maintain it with confidence.**
+Every capability described above is a stage on the ladder in §8; anything that does not serve that progression is out of scope.
 
-K9Ops should give operators a clear, trustworthy and actionable understanding of their systems, from individual resources to entire application ecosystems.
-
-It should not dictate what can be monitored. It should help operators identify what matters, observe it appropriately and act with confidence.
+**Know what you operate. Understand how it connects. See what needs attention. Act with confidence.**

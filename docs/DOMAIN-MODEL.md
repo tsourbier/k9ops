@@ -1,8 +1,8 @@
 # K9Ops Domain Model
 
-**Version:** 0.8  
+**Version:** 0.9  
 **Status:** Working draft  
-**Project:** K9Ops — Infrastructure under control. Observe. Protect. Maintain.
+**Project:** K9Ops — Operations under control. Observe. Protect. Maintain.
 
 *Aligned with Product Vision v0.4*
 
@@ -76,7 +76,13 @@ Environments have distinct characteristics:
 
 - **Lifecycle and permanence:** Environments may be long-lived (such as `production`) or ephemeral (such as temporary `staging` or validation environments that are provisioned and torn down). Tearing down an ephemeral Environment archives its environment-specific bindings without destroying canonical shared resources or historical audit records.
 - **Operational context:** Environments distinguish deployment and operational contexts, such as testing, staging and production.
-- **Reachability posture:** Environments may differ in whether the K9Ops control plane can actively reach or probe them. For example, a `testing` Environment running on a developer workstation may be unreachable by design (`UNREACHABLE_LOCAL`), whereas `staging` and `production` may be directly reachable (`DIRECT_REACHABLE`) or report observations through a push-based integration.
+- **Reachability posture:** Environments may differ in whether the K9Ops control plane can actively reach or probe them. Every Environment has exactly one posture:
+
+  - **Directly reachable (`DIRECT_REACHABLE`):** K9Ops can reach the Environment and evaluate active checks against it.
+  - **Unreachable by design (`UNREACHABLE_LOCAL`):** the Environment exists somewhere K9Ops cannot reach, for example a developer workstation. Active probes are skipped rather than treated as failures, and the absence of telemetry is never an incident.
+  - **Push-reported (`PUSH_REPORTED`):** the Environment reports its own observations asynchronously instead of answering inbound probes.
+
+  A `staging` or `production` Environment is typically `DIRECT_REACHABLE` or `PUSH_REPORTED`, while a `testing` Environment on a workstation is typically `UNREACHABLE_LOCAL`.
 - **Change-control and promotion boundaries:** Environments act as safety boundaries for configuration updates and maintenance operations. Changes can be validated in lower Environments (such as `staging`) before being promoted to `production`.
 
 An Environment describes where a system operates and its reachability posture from the K9Ops control plane. This does not define where a Check executes or which network perspective it evaluates.
@@ -86,6 +92,19 @@ These remain separate concepts:
 - Environment reachability describes whether K9Ops can actively reach or probe the Environment.
 - A Check Execution location describes where the check runs.
 - Its execution perspective describes the viewpoint from which behaviour is evaluated.
+
+**Push-reported cadence.** A `PUSH_REPORTED` Environment produces no telemetry unless its reporting side is working. Silence is therefore ambiguous: it may mean "nothing to report" or "the reporter is dead".
+
+Every `PUSH_REPORTED` Environment must therefore have an expected reporting cadence, declared at the most specific scope that knows it:
+
+- The reporting cadence of a single resource, when it differs from its Environment.
+- The cadence of the Environment.
+- The cadence of the Herd.
+- A global default.
+
+The most specific declaration wins; when several Environments apply to a resource, the shortest applicable cadence is used, because it is the strictest test for staleness.
+
+Where no cadence can be resolved, freshness cannot be judged and the resource's health is `Unknown`. A report that exceeds twice the expected cadence is stale and is likewise `Unknown`. Neither case may be read as `Healthy`: absence of evidence is not evidence of health.
 
 ### 3.3 Herds are not ownership boundaries
 
@@ -123,7 +142,7 @@ In the read-only MVP, health is rolled up from active resource memberships; depe
 
 Archived and `UNREACHABLE_LOCAL` Environments do not contribute to Herd health. All other active Environments, including testing, staging, production and custom Environments, contribute.
 
-An unexpected resource `Unreachable` state remains distinct from `Unknown` but contributes as `Unknown` to Environment and Herd roll-ups.
+An unexpected resource `Unreachable` state remains distinct from `Unknown` but contributes as `Unknown` to Environment and Herd roll-ups: both express missing information rather than confirmed health. Criticality (§3.5) determines the effect of that uncertainty, and uncertainty on a `Critical` membership must never roll up as `Healthy`.
 
 Production is preferred when choosing a primary explanation, but must not hide a more severe health state in another reachable Environment.
 
@@ -134,6 +153,30 @@ An unreachable local Environment must not generate a false critical incident mer
 A Herd may have its own checks to evaluate end-to-end behaviour or conditions that cannot be represented by the health of individual resources. This remains a longer-term capability; the MVP associates Checks with resources only.
 
 A resource does not need to be actively monitored to belong to a Herd or appear in its topology.
+
+### 3.5 Criticality and role within a Herd
+
+Membership of a resource in a Herd is not a neutral fact. The same resource can matter a great deal in one Environment and hardly at all in another, and it can participate in a Herd in different ways. Each membership therefore carries two descriptive assessments.
+
+**Criticality** expresses how much the operational condition of a resource matters to the Herd, within the scope of that membership:
+
+- **Critical:** failure or degradation of this resource directly threatens the Herd's operation.
+- **Important:** failure or degradation degrades the Herd's operation without making it unusable.
+- **Optional:** failure or degradation is acceptable for the Herd's operation.
+
+Criticality is an operator assessment about operational relevance, not an intrinsic property of a resource and not a health state. The same resource may be `Critical` in `production` and `Optional` in `testing`; the assessment belongs to the membership, not to the resource.
+
+Criticality does not change a resource's own health. It determines how that health contributes to Environment and Herd assessments, and how prominently the condition is explained to the operator.
+
+An unclassified resource must not be silently discounted. Where no assessment has been made, a membership is treated as `Critical` until an operator states otherwise.
+
+**Role within the Herd** describes the nature of the resource's participation, independently of its criticality:
+
+- **Primary:** the resource is part of the Herd's own delivered capability.
+- **Dependency:** the resource is relied upon by the Herd but delivered elsewhere.
+- **Shared infrastructure:** the resource serves this Herd and others without belonging to any single one.
+
+Role and criticality are orthogonal: a shared database can be a `Shared infrastructure` membership that is nonetheless `Critical` to the Herd that depends on it. Role does not imply ownership, and neither role nor criticality grants management authority (§6).
 
 ## 4. Resources
 
@@ -155,6 +198,8 @@ A Resource may be:
 - Another identifiable entity that an operator needs to observe or manage.
 
 Examples include:
+
+The groupings below are for readability only. They are not the resource category taxonomy of §4.3 and do not constrain which category a resource carries.
 
 **Physical and infrastructure resources**
 - Servers, processors, memory modules, disks and power supplies.
@@ -231,6 +276,10 @@ Recreated runtime instances must not automatically be interpreted as entirely ne
 
 Resources representing external or abstract entities must also have stable identities. For example, an API quota belonging to a provider account should not become a different resource each time its remaining capacity changes.
 
+The same principle applies to time-limited assets. A **certificate slot** is a stable certificate *use* — "the certificate served for `api.example.com`" or "the certificate this service presents to its database" — and is the Resource. The issued certificate occupying it is an observation of that Resource, not a distinct Resource of its own. Renewal replaces the issued certificate and must not create a new Resource; expiry, issuer and fingerprint are attributes of the current issuance, and a renewal that changes nothing but validity dates is a change of observed state rather than a change of identity. Identity is therefore anchored to the slot, never to the certificate or its public key.
+
+The same distinction recurs wherever an asset is periodically reissued: a rotated credential, a renewed licence, a re-registered agent. In each case the stable use is the Resource and the current issuance is what K9Ops observes.
+
 ### 4.3 Resource categories
 
 Categories provide descriptive classification, not a mandatory inheritance hierarchy.
@@ -248,6 +297,10 @@ Initial categories may include:
 - **Operational:** quotas, budgets, limits and service allocations.
 
 These categories are descriptive and may evolve. They must not impose restrictions on the kinds of Resources that can be represented.
+
+The read-only MVP persists a coarser subset of this list: `Conceptual`, `Physical`, `Virtual`, `Runtime`, `Application`, `Data` and `External`. `Security and lifecycle` and `Operational` resources are represented through their resource type and attributes until the persisted category set is extended; they must not be forced into an unrelated category to satisfy a storage constraint.
+
+Where a coarse category would misrepresent a resource, the more specific nature is carried as an attribute rather than by adding a category. Kubernetes clusters and nodes are categorised `Virtual` in the MVP, with the underlying machine nature recorded as an attribute; namespaces, workloads and pods are `Runtime`.
 
 A resource may have additional classifications or technology-specific attributes.
 
@@ -463,7 +516,7 @@ The MVP provides read-only observation; the operations described here are later-
 
 Operations must respect:
 
-- User permissions and RBAC.
+- User permissions and RBAC (§7.3).
 - Resource management authority.
 - Environment scope and promotion policies.
 - Applicable policies.
@@ -488,6 +541,18 @@ Without a rollback plan, a failed operation ends in `Failed`.
 Rejection and cancellation are terminal before execution.
 
 A `Rolled Back` result means the compensating action succeeded, not that the requested operation succeeded.
+
+### 7.3 Authority and separation of duties
+
+Every action on the platform is taken by an authenticated user holding one of three roles:
+
+- **`ADMIN`** — full control, including policy settings and role assignment.
+- **`OPERATOR`** — creates and edits resources, requests operations and may approve them.
+- **`VIEWER`** — read-only access to everything, authority over nothing.
+
+Observing is always permitted to every role; acting is not. A state-changing operation is authorised only when the requesting user's role permits it, the user has management authority over the target, and the applicable approval requirements are met. Read-only observation is therefore the default posture of the whole system rather than a restriction imposed on some users.
+
+Anyone who wants confidence that no single account can both request and approve a production operation relies on separation of duties: requester and approver must be different users. **`single_operator_mode`** deliberately relaxes that rule for deployments run by one person. It defaults to off and remains opt-in. When it is enabled, or when it is toggled, or when it is exercised to self-approve, the fact is recorded as an audit event on the operation itself, so that a bypassed separation is always visible rather than inferred. Privileged roles additionally require multi-factor authentication unless explicitly configured otherwise.
 
 ## 8. Observability, Checks and Health
 
@@ -732,11 +797,13 @@ Initial operational health states:
 - **Unreachable:** a resource expected to be reachable cannot be reached.
 - **Unknown:** insufficient or unavailable information, including an Environment configured as unreachable by design.
 
-Unexpected `Unreachable` resource health is distinct from `Unknown` but contributes as `Unknown` to Environment and Herd health roll-ups.
+Unexpected `Unreachable` resource health is distinct from `Unknown` but contributes as `Unknown` to Environment and Herd health roll-ups. Criticality (§3.5) determines the effect of that uncertainty: a `Critical` membership that is `Unreachable` or `Unknown` degrades its Environment, and uncertainty never rolls up as `Healthy`.
 
 A resource in an `UNREACHABLE_LOCAL` Environment is not unexpectedly unreachable; active probes are skipped and its health remains `Unknown`.
 
 Health assessments must explain their underlying reasons.
+
+**Reachability is reported beside health, never folded into it.** Resource health may be `Unreachable`, because for a single resource the failure to answer is itself the observed condition. Environment and Herd health have no `Unreachable` state: an aggregate cannot be "unreachable", only more or less well understood. When a member is unreachable and nothing else determines the outcome, the aggregate is `Unknown`. Consequently no Environment or Herd is ever reported as `Unreachable`, and an operator reading an aggregate always sees reachability as a separate, per-resource fact rather than as a status of the whole.
 
 A resource with no configured checks is not automatically unhealthy. Its health may remain unknown or be assessed using other available information and applicable policies.
 
@@ -748,7 +815,7 @@ For example, an external API may be operational while an application cannot auth
 
 A provider may also be available while the application cannot use it because its quota has been exhausted. These are different operational conditions and should be represented separately.
 
-Herd and Environment health must take into account their operational context, relevant resources, dependencies and configured Herd-level checks. They must not be calculated solely by aggregating every component's status without considering relevance and impact.
+Herd and Environment health must take into account their operational context, relevant resources, dependencies and configured Herd-level checks. They must not be calculated solely by aggregating every component's status without considering relevance and impact. In the read-only MVP, that relevance is expressed by the criticality and role carried by each resource membership (§3.5).
 
 ### 8.8 Independent operational dimensions
 
@@ -928,7 +995,7 @@ An association may include:
 
 A Herd may have multiple associated dashboards, and a resource may have its own specialised dashboards.
 
-The initial implementation may use manually configured URLs.
+The initial implementation may use manually configured URLs. In the read-only MVP, a dashboard association is an operator-maintained link with a display name, provider and reference; it carries no live query or polling behaviour.
 
 The model should allow deeper integrations later, including provider-aware dashboard identifiers and contextual links that pass resource or Environment filters.
 
@@ -955,11 +1022,29 @@ A resource may have multiple findings with different severity, relevance and rem
 
 Findings may originate from Checks, integrations, discovery or security intelligence sources.
 
-A finding must be associated with its relevant Resource or Resources whenever possible. Its lifecycle and remediation status must remain distinct from the health of the resource.
+A finding must be associated with a specific Resource. Its lifecycle and remediation status must remain distinct from the health of that resource.
+
+A condition that affects several Resources is represented as one finding per affected Resource, correlated by a shared fingerprint so that they can be recognised, counted and remediated as a single issue. A finding is never left without a Resource: if the affected Resource cannot be identified, the finding is not recorded as a resource finding.
 
 For example, a certificate nearing expiration may be a warning even while all current connections are functioning correctly.
 
 An exhausted API quota may become a critical operational finding even though the external provider itself remains healthy.
+
+### 11.1 Finding severity
+
+Findings carry a severity describing how urgently the condition should be addressed:
+
+| Severity | Meaning |
+| --- | --- |
+| `CRITICAL` | Operational continuity or security is already compromised or is about to fail; immediate action is required. |
+| `HIGH` | A significant exposure or a failure likely within the near term; action is expected soon. |
+| `MEDIUM` | A real but non-urgent weakness or an approaching limit; action should be planned. |
+| `LOW` | A minor improvement or hardening opportunity with no immediate operational effect. |
+| `INFO` | Context only; nothing to remediate. |
+
+Severity is an attribute of the finding and is independent of the health state of the Resource it concerns. A Resource may be `Healthy` while carrying a `HIGH` finding, and a `CRITICAL` finding does not by itself change resource health — it describes urgency, not observed state. Severity also does not grant authorisation: a `CRITICAL` finding still requires an approved, controlled operation to be remediated (§11, §10).
+
+Severity is not criticality (§3.5). Criticality describes how much a Resource matters to its Environment; severity describes how urgently a finding about that Resource should be addressed. A trivial resource can carry a `LOW` finding; a `Critical` resource can be `Healthy` with no findings at all.
 
 After the read-only MVP, K9Ops may progressively support the maintenance lifecycle:
 
@@ -1040,6 +1125,14 @@ K9Ops must distinguish between:
 Temporary disappearance must preserve the canonical resource, its memberships and relationships.
 
 Decommissioning is explicit and does not itself erase history; physical deletion is a separate, controlled retention or administrative action.
+
+### 13.1 Durable and ephemeral resources
+
+The prohibition on deleting a resource because it was not observed applies to **durable** resources: anything whose absence is genuinely informational, from a physical host to a certificate slot to an API quota.
+
+**Ephemeral** resources are different in kind. A Kubernetes pod, a container instance or a short-lived job exists for minutes or hours and is replaced rather than repaired. Requiring an operator to decommission each one would make the inventory grow without bound and would bury the durable resources it describes. Ephemeral resources are therefore deleted automatically once they have not been observed for a bounded retention window, so that a vanished instance is treated as removed rather than as an unresolved uncertainty.
+
+This carve-out is scoped by resource type, not decided per discovery run. A type is ephemeral only when its instances are by nature short-lived and replaceable; every other type is durable and keeps the default protection against deletion by absence. Because the retention window is an operational policy rather than a domain rule, its duration is set by the deployment and recorded in the data model.
 
 Ephemeral runtime instances must not cause unnecessary duplication of stable logical resources.
 
@@ -1436,6 +1529,6 @@ The following principles guide future domain and architecture decisions:
 19. Core monitoring, health assessment and security controls must remain deterministic and functional without AI.
 20. Keep the platform manageable by a technically proficient single operator as its capabilities evolve.
 
-**Guiding principle:**
+Above all of these sits the guiding principle of the project:
 
 _Know what you operate. Understand how it connects. See what needs attention. Maintain it with confidence._
