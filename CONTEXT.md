@@ -6,7 +6,8 @@ domain model is in [DOMAIN-MODEL.md](docs/DOMAIN-MODEL.md).
 ## Language
 
 **Herd membership**:
-An association by which a Herd includes a Resource or another Herd in its operational scope.
+An association by which a Herd includes a Resource or another Herd in its operational scope,
+including across operator-managed infrastructure, cloud services and third-party systems.
 _Avoid_: Assuming membership implies ownership or management authority.
 
 **Certificate slot**:

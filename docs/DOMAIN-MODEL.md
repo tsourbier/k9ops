@@ -122,6 +122,12 @@ A Herd or Herd Environment may depend on:
 
 A resource may therefore be relevant to multiple Herds or multiple Environments within a Herd without being duplicated.
 
+For example, one Herd may include an application on a bare-metal server, a cloud-managed
+database and a third-party API, with declared Relationships describing their dependencies.
+Membership does not grant management authority over any of them. This is a conceptual example:
+the MVP does not promise automatic cloud discovery, provider-specific integrations or native
+support for every cloud resource identity.
+
 ### 3.4 Herd responsibilities
 
 A Herd (and each of its Environments) provides a context for:
@@ -1080,7 +1086,12 @@ Notifications may be generated when important security, maintenance or capacity 
 
 ## 12. Backup domain
 
-Backup is a first-class, long-term domain concept, not an MVP capability or merely a property of a server or a generic monitoring check.
+Backup is a first-class, long-term domain concept, not merely a property of a server or a generic monitoring check. A dedicated backup domain is not an MVP capability.
+
+In the MVP, an operator may represent a backup as a Resource and define Checks for the backup
+conditions and thresholds that matter to them, provided a suitable registered Check kind is
+available. Such Checks do not require a dedicated backup domain and establish only what their
+evidence supports; recoverability requires evidence of a successful restore verification.
 
 K9Ops should initially integrate with existing backup solutions rather than implement its own backup engine.
 

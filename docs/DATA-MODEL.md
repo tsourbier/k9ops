@@ -1161,7 +1161,11 @@ User-defined relationship types remain out of scope (`DOMAIN-MODEL.md` §5.2). P
 
 `DOMAIN-MODEL.md` §12 defines the backup domain as a first-class long-term concept. K9Ops
 integrates with existing backup solutions rather than implementing its own engine. The MVP
-persists nothing here; the reserved shape records the distinctions the domain model requires.
+persists no dedicated backup entities; the reserved shape records the distinctions the domain
+model requires. In the MVP, an operator may represent a backup as a Resource and configure
+Resource-scoped Checks for backup evidence when a suitable registered kind is available.
+Those Checks establish only what their evidence supports; recoverability requires evidence of a
+successful restore verification.
 
 | Concept | Reserved shape |
 |---|---|

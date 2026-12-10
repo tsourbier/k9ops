@@ -26,11 +26,13 @@ K9Ops complements specialised monitoring, security and infrastructure tools. It 
 
 Its value is that context. A server can be healthy while the application depending on it is unavailable; a cluster can be operational while a critical dependency is failing; a container can be running while using a vulnerable image. A resource may be a physical component, a software service, an external API, a certificate or a service quota; K9Ops imposes no arbitrary limit on what can be represented or assessed.
 
+An application on a bare-metal server may depend on a cloud-hosted database and a third-party API.
+
 K9Ops helps operators document what they operate and how it connects, bring relevant observations together, and use that context to understand what needs attention, assess potential impact and decide what can be done safely.
 
 ## 2. The problem
 
-Systems depend on a wide range of resources, including traditional infrastructure and resources beyond it—for example, servers, databases, certificates, third-party services and API quotas.
+Systems depend on a wide range of resources, including traditional infrastructure and resources beyond it—for example, servers, cloud workloads, managed databases, certificates, third-party services and API quotas.
 
 These are administered through separate tools, or not monitored at all, so operators must combine information from many sources. Their failure modes differ in nature — hardware degradation, a full disk, an expiring certificate, an exhausted quota, a failing third party — and can threaten the same application, which may be working correctly while one of them already is not. Finding the failing resource is only part of the problem: operators must determine the impact, choose a response, execute it safely and verify the outcome.
 
@@ -76,7 +78,7 @@ K9Ops must stay useful to a single operator managing a few servers while its arc
 These rules hold across every capability.
 
 - **Open source first.** Apache License 2.0; core function needs no proprietary service or paid subscription.
-- **Self-hosted.** Runs in infrastructure its operators control.
+- **Self-hosted.** Runs in infrastructure its operators control, whether on bare metal, a VPS, a private cloud or a public cloud.
 - **Technology and resource agnostic.** No imposed technology, resource category or deployment model (§3).
 - **Agentless by default, not at the expense of security.** Prefer agentless approaches such as SSH and Ansible where they satisfy the environment's security requirements. Where a threat model justifies it, a narrowly scoped collector or script that pushes observations may be preferable; no proprietary K9Ops agent is required for remote management. Installing or modifying a collector on a managed host is a state-changing operation and is outside the read-only MVP. The MVP's SSH registration commitment remains unchanged (§7.2).
 - **Security by design.** Least privilege, secrets management and auditability are architectural; secrets never reach plain configuration, logs or audit records (Constitution II, IV, V prevail).
@@ -121,6 +123,8 @@ The MVP should allow an administrator to:
 
 The initial integration should demonstrate the complete observation-to-assessment workflow, rather than simply collect isolated server information.
 
+Operators may define Checks for backup conditions using a suitable registered Check kind. A Check establishes only what its evidence supports: a successful backup is not by itself proof that data can be restored. A dedicated backup domain remains outside the MVP.
+
 ### 7.3 Operational context — M-13 to M-16
 
 The MVP should allow an administrator to:
@@ -129,6 +133,8 @@ The MVP should allow an administrator to:
 - **M-14** — Navigate between Herds, Resources and their dependencies.
 - **M-15** — Associate external observability dashboards with Herds and Resources, using manually configured links.
 - **M-16** — Identify Resources requiring attention and understand their operational context.
+
+During MVP development, Prometheus and Grafana should be available early as optional deployment add-ons, alongside the first useful monitoring workflow. OpenSearch should be offered as an optional deployment add-on later in MVP development, before the initial release. Operators deploy and configure these tools alongside K9Ops, or use existing installations; none is required for K9Ops to function. This does not change the MVP's reference-only integration boundary (§4.3) or authorise K9Ops to install collectors on managed hosts.
 
 ### 7.4 Initial intelligence and extensibility — M-17 to M-20
 
