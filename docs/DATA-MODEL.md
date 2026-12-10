@@ -1,10 +1,46 @@
 # K9Ops Data Model (MVP Baseline)
 
-**Version:** 1.8.0 | **Status:** Active Baseline
+**Version:** 1.13.0 | **Status:** Active Baseline
 
 **Project:** K9Ops — Operations under control. Observe. Protect. Maintain.
 
-**Aligns With:** `constitution.md` (v2.2.0), `VISION.md` (v0.4), `DOMAIN-MODEL.md` (v0.9)
+**Aligns With:** `constitution.md` (v2.2.1), `VISION.md` (v1.8), `DOMAIN-MODEL.md` (v0.14)
+
+**Alignment Note (v1.13.0):** Makes the read-only MVP's external-observability surface match
+`VISION.md` §4.3. An `observability_sources` row (§3.9) is a reference to where a Resource's
+telemetry lives, not a client that reads it: `connection_secret_ref` and
+`last_successful_query_at` are removed rather than left nullable, `enabled` now means "presented"
+and `backend_ref`/`resource_selector_json` are described as display metadata. The open question
+is recorded in §15 item 9 instead of being answered by a reserved column. `DOMAIN-MODEL.md`
+§10.2 now scopes querying to a later phase, and §10.3 records that external alert ingestion
+cannot precede Notifications. No other table, column, enum value, identity key, roll-up rule or
+state machine is changed.
+
+**Alignment Note (v1.12.0):** States the read-only MVP's dependency position as three testable
+invariants in §6.3, so that the deferred dependency-aware roll-up in `DOMAIN-MODEL.md` §3.4 is
+expressed in this document as an absence rather than as a note. Consistent with `VISION.md`
+§7.5, which separates presenting dependency context (MVP) from computing dependency impact
+(`OUT-04`). No table, column, enum value, identity key, roll-up outcome or state machine is
+changed: the algorithm already behaved this way and §6.3 now says so explicitly.
+
+**Alignment Note (v1.10.0):** Gives the MVP's SBOM commitment (`VISION.md` `M-18`) a persistence
+contract. Adds table `resource_sboms` (§3.16) — an operator-supplied SBOM snapshot carrying
+provenance, production time, document digest and a normalized component inventory — plus
+`resource_findings.source_sbom_id` so that a finding stays attributable to the snapshot that
+established it, and `system_settings.sbom_stale_after_seconds` for freshness. Adds the
+`SBOM_INGESTED` audit action and the `RESOURCE_SBOM` audit target type, so that supplying or
+superseding evidence is attributable like any other state-changing write. SBOM documents are
+evidence about a Resource, not Resources: they get no canonical key and never enter
+reconciliation. No existing table, column, enum value, identity key, roll-up rule or state
+machine is changed.
+
+**Alignment Note (v1.9.0):** Opens the Check vocabulary to contract-driven, registered Check
+kinds, and promotes Certificate to an MVP resource type. `checks.check_type` becomes
+`checks.check_kind` (`VARCHAR(64)`), a registry key rather than a closed enumeration, paired with
+`checks.contract_version` for the configuration and result contract it conforms to. Adds the
+`CERTIFICATE` resource type and `SECURITY` category, the `cert-slot:` canonical key and the
+`TLS_CERTIFICATE_EXPIRY` check kind, and retires the certificate candidate contract from §16.1.
+No other table, column, enum value, identity key, roll-up rule or state machine is changed.
 
 **Alignment Note (v1.8.0):** Promotes Dashboard Associations from deferred to the read-only MVP,
 per `VISION.md` §7 and `DOMAIN-MODEL.md` §10.4. Adds table `dashboard_associations` (§3.15) with
@@ -52,7 +88,7 @@ dedicated observability backends; this model defines how K9Ops correlates it wit
 
 ### MVP vs. Deferred Scope
 
-| Included in Read-Only MVP (`data-model.md` v1.8)                                                           | Deferred to Phase 2+ (Do Not Implement Yet)                        |
+| Included in Read-Only MVP (`data-model.md` v1.13)                                                          | Deferred to Phase 2+ (Do Not Implement Yet)                        |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Users, service principals, RBAC, MFA metadata and Single-Operator Mode policy                             | Custom dynamic RBAC roles & OIDC external identity mapping         |
 | Append-only `audit_events` with controlled retention expiry                                                | Long-term external SIEM / OpenSearch audit streaming               |
@@ -60,12 +96,15 @@ dedicated observability backends; this model defines how K9Ops correlates it wit
 | Typed core resources and persistent external identifiers                                                   | User-defined resource and relationship type schemas                |
 | Typed MVP relationships with provenance                                                                   | Additional topology inference and relationship types               |
 | Resource-scoped scheduled checks and deterministic health roll-up                                          | Herd-, Environment- and relationship-scoped checks                 |
-| Metadata mappings to dedicated metrics, logs and trace backends                                            | Backup domain entities and backup/restore orchestration            |
+| Non-secret references to dedicated metrics, logs and trace backends: no credentials, no query (§3.9) | Querying a telemetry backend, and dashboard discovery from a provider |
 | Resource inventory retirement and reversible lifecycle metadata                                            | State-changing maintenance operations and rollback                |
 | Multiple normalized resource findings (security & maintenance) with auto-resolution and configurable retention | Multi-step operation workflow DAGs and policy-driven remediation |
-| Per-resource / per-environment / per-herd / global push-reporting interval                                  | Notifications, per-user read state and deduplication (§9)          |
-| Kubernetes resource types (`K8S_CLUSTER`, `K8S_NAMESPACE`, `K8S_NODE`, `K8S_WORKLOAD`, `K8S_POD`), `DOCKER_ENGINE`, and `DB_CONNECTIVITY` check type | Saved graphical views and presentation overrides (§13)             |
+| Per-resource / per-environment / per-herd / global push-reporting interval                                  | Notifications, per-user read state and deduplication (§9) — deferred; incident management is excluded, not deferred (`OUT-01`) |
+| Kubernetes resource types (`K8S_CLUSTER`, `K8S_NAMESPACE`, `K8S_NODE`, `K8S_WORKLOAD`, `K8S_POD`), `DOCKER_ENGINE`, and `DB_CONNECTIVITY` check kind | Saved graphical views and presentation overrides (§13)             |
 | Manually configured dashboard associations to external observability tools (§3.15)                        | `DEPLOYED_ON`, `COMMUNICATES_WITH`, `EXPOSES` relationship types (§11) |
+| Operator-supplied SBOM snapshots with provenance, production time, document digest and normalized component inventory (§3.16) | Component-level advisory matching, feed selection and vulnerability scoring (§16.2) |
+| `CERTIFICATE` resource type with slot identity, `TLS_CERTIFICATE_EXPIRY` check and `EXPIRING_CERTIFICATE` findings | Certificate issuer history, cross-endpoint coverage and automated renewal (§16) |
+|                                                                                                            | Dependency-aware health roll-up — impact propagation across `resource_relationships` (`OUT-04`; §6.3 invariants) |
 |                                                                                                            | Backup domain: systems, policies, jobs, executions, restores (§12) |
 
 Deferred rows are listed so that the domain model's concepts have a named home in this
@@ -81,7 +120,8 @@ Additional deferred concepts:
   `last_observed_at` (discovery facts), `observability_sources` (external telemetry
   references). No `observations` table exists in the MVP.
 - **Dependency-aware health roll-up.** `DOMAIN-MODEL.md` §3.4 defers it; §8.7's dependency
-  clause is the longer-term target. §6.3 note in this document records the MVP scope.
+  clause is the longer-term target. §6.3 in this document states the MVP scope as three
+  invariants, so that the absence is testable rather than merely noted.
 
 ## 2. Entity-Relationship Overview
 
@@ -98,11 +138,13 @@ erDiagram
     HERD_ENVIRONMENTS o|--o{ HERD_RESOURCES : scopes
     RESOURCES ||--o{ HERD_RESOURCES : belongs
     RESOURCES ||--o{ RESOURCE_IDENTIFIERS : identified_by
-    RESOURCES ||--o{ OBSERVABILITY_SOURCES : observed_through
+    RESOURCES ||--o{ OBSERVABILITY_SOURCES : referenced_by
     RESOURCES ||--o{ CHECKS : checked_by
     CHECKS ||--o{ CHECK_RESULTS : produces
     RESOURCES ||--o{ RESOURCE_FINDINGS : has
     RESOURCE_FINDINGS }o--o| CHECK_RESULTS : sourced_from
+    RESOURCES ||--o{ RESOURCE_SBOMS : documented_by
+    RESOURCE_FINDINGS }o--o| RESOURCE_SBOMS : established_from
     RESOURCES ||--o{ RESOURCE_RELATIONSHIPS : source
     RESOURCES ||--o{ RESOURCE_RELATIONSHIPS : target
     HERDS ||--o{ DASHBOARD_ASSOCIATIONS : advertised_by
@@ -142,6 +184,7 @@ Singleton policy configuration row (`id = 1`) controlling global governance swit
 | `check_retention_days` | `INTEGER` | `NOT NULL DEFAULT 30` | Retention window for `check_results` |
 | `finding_stale_after_seconds` | `INTEGER` | `NOT NULL DEFAULT 86400` | `OPEN` findings not confirmed within this window auto-resolve to `RESOLVED` |
 | `finding_retention_days` | `INTEGER` | `NOT NULL DEFAULT 90` | Retention window for non-`OPEN` `resource_findings` before the retention procedure purges them |
+| `sbom_stale_after_seconds` | `INTEGER` | `NOT NULL DEFAULT 604800` | Age of an SBOM snapshot's `produced_at` after which it is reported stale (§3.16) |
 | `ephemeral_resource_retention_days` | `INTEGER` | `NOT NULL DEFAULT 7` | Absence window after which resource types declared ephemeral (e.g. `K8S_POD`) may be physically removed by the retention procedure |
 | `push_reporting_interval_seconds` | `INTEGER` | `NULL` | Global fallback reporting interval for `PUSH_REPORTED` resources; lowest-priority resolution step (§6.1) |
 | `execution_log_retention_days` | `INTEGER` | `NULL` | Phase 2+ setting; MUST be configured before maintenance operations are enabled |
@@ -160,8 +203,8 @@ Immutable, append-only security and operational audit trail (Constitution Princi
 | `actor_type` | `VARCHAR(16)` | `NOT NULL` | Enum: `USER`, `SERVICE`, `SYSTEM` |
 | `actor_user_id` | `UUID` | `FK -> users(id), NULL` | Populated only when `actor_type = 'USER'` |
 | `actor_service_id` | `UUID` | `FK -> service_principals(id), NULL` | Populated only when `actor_type = 'SERVICE'` |
-| `action` | `VARCHAR(64)` | `NOT NULL` | Enum: `AUTH_LOGIN`, `AUTH_FAILED`, `AUTHZ_DENIED`, `POLICY_CHANGED`, `ENVIRONMENT_CHANGED`, `RESOURCE_MUTATED`, `RESOURCE_LIFECYCLE_CHANGED`, `RESOURCE_FINDING_CHANGED`, `SECRET_ACCESSED`, `AUDIT_RETENTION_PURGED`, `FINDINGS_RETENTION_PURGED`, `OP_REQUESTED`, `OP_APPROVED`, `OP_SELF_APPROVED`, `OP_REJECTED`, `OP_CANCELLED`, `OP_EXECUTED`, `OP_ROLLBACK_STARTED`, `OP_ROLLBACK_FAILED`, `OP_SUCCEEDED`, `OP_FAILED`, `OP_ROLLED_BACK` |
-| `target_type` | `VARCHAR(64)` | `NOT NULL` | Entity type (`USER`, `HERD`, `HERD_ENVIRONMENT`, `RESOURCE`, `RESOURCE_FINDING`, `OPERATION`, `SYSTEM_POLICY`) |
+| `action` | `VARCHAR(64)` | `NOT NULL` | Enum: `AUTH_LOGIN`, `AUTH_FAILED`, `AUTHZ_DENIED`, `POLICY_CHANGED`, `ENVIRONMENT_CHANGED`, `RESOURCE_MUTATED`, `RESOURCE_LIFECYCLE_CHANGED`, `RESOURCE_FINDING_CHANGED`, `SBOM_INGESTED`, `SECRET_ACCESSED`, `AUDIT_RETENTION_PURGED`, `FINDINGS_RETENTION_PURGED`, `OP_REQUESTED`, `OP_APPROVED`, `OP_SELF_APPROVED`, `OP_REJECTED`, `OP_CANCELLED`, `OP_EXECUTED`, `OP_ROLLBACK_STARTED`, `OP_ROLLBACK_FAILED`, `OP_SUCCEEDED`, `OP_FAILED`, `OP_ROLLED_BACK` |
+| `target_type` | `VARCHAR(64)` | `NOT NULL` | Entity type (`USER`, `HERD`, `HERD_ENVIRONMENT`, `RESOURCE`, `RESOURCE_FINDING`, `RESOURCE_SBOM`, `OPERATION`, `SYSTEM_POLICY`) |
 | `target_id` | `VARCHAR(128)` | `NOT NULL` | Canonical ID of target entity |
 | `herd_id` | `UUID` | `FK -> herds(id), NULL` | Operational Herd context if applicable |
 | `herd_environment_id` | `UUID` | `NULL` | Environment context; when set, `herd_id` is required and must match its owner |
@@ -252,14 +295,14 @@ Canonical infrastructure or logical entity (`DOMAIN-MODEL.md` §4). Shared resou
 | `id` | `UUID` | `PK` | UUIDv7 canonical internal ID |
 | `canonical_key` | `VARCHAR(255)` | `NOT NULL, UNIQUE` | Deterministic reconciliation key (see Section 5) |
 | `type` | `VARCHAR(32)` | `NOT NULL` | Enum per §4; includes Kubernetes and Docker types |
-| `category` | `VARCHAR(32)` | `NOT NULL` | Enum: `PHYSICAL`, `VIRTUAL`, `RUNTIME`, `APPLICATION`, `DATA`, `EXTERNAL`, `CONCEPTUAL` |
+| `category` | `VARCHAR(32)` | `NOT NULL` | Enum: `PHYSICAL`, `VIRTUAL`, `RUNTIME`, `APPLICATION`, `DATA`, `EXTERNAL`, `SECURITY`, `CONCEPTUAL` |
 | `name` | `VARCHAR(150)` | `NOT NULL` | Human-readable label |
 | `owner_label` | `VARCHAR(150)` | `NULL` | Administrative owner/team label; descriptive only, NOT an RBAC binding or management authority (`DOMAIN-MODEL.md` §6) |
 | `management_mode` | `VARCHAR(24)` | `NOT NULL DEFAULT 'OBSERVE_ONLY'` | Enum: `OBSERVE_ONLY`, `MANAGED`; the only field that grants K9Ops management authority |
 | `lifecycle_state` | `VARCHAR(24)` | `NOT NULL DEFAULT 'ACTIVE'` | Enum: `ACTIVE`, `INACTIVE`, `DECOMMISSIONED`; retained independently of discovery presence |
 | `secret_ref` | `VARCHAR(512)` | `NULL` | Reference to SSH key / API token in `SecretsProvider` |
 | `reporting_interval_seconds` | `INTEGER` | `NULL, CHECK (reporting_interval_seconds >= 30)` | Expected push-reporting cadence for this resource; used only when it is observed through a `PUSH_REPORTED` Environment (§6.1) |
-| `attributes_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Typed attributes (e.g., `hostname`, `sshPort`, `sshUser`, `osDistro`, `imageRef`, `url`, `nodeKind`) |
+| `attributes_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Typed attributes (e.g., `hostname`, `sshPort`, `sshUser`, `osDistro`, `imageRef`, `url`, `nodeKind`, `slotKind`, `serverName`, `issuer`, `notAfter`) |
 | `health_status` | `VARCHAR(16)` | `NOT NULL DEFAULT 'UNKNOWN'` | Resource enum: `HEALTHY`, `DEGRADED`, `CRITICAL`, `UNREACHABLE`, `UNKNOWN` |
 | `security_status` | `VARCHAR(24)` | `NOT NULL DEFAULT 'UNKNOWN'` | Enum: `CLEAN`, `VULNERABLE`, `UNKNOWN`; cached aggregate over `resource_findings` (§3.13) |
 | `maintenance_status` | `VARCHAR(24)` | `NOT NULL DEFAULT 'UNKNOWN'` | MVP enum: `UP_TO_DATE`, `OUTDATED`, `UNKNOWN`; cached aggregate over `resource_findings` (§3.13); Phase 2 adds `PENDING_MAINTENANCE` |
@@ -299,17 +342,21 @@ Conflicting candidates MUST be reviewed and MUST NOT automatically merge resourc
 Metadata mapping a canonical resource to telemetry held in a dedicated observability backend.
 K9Ops stores no high-volume metric, log, or trace payloads in this table.
 
+In the read-only MVP a source is a **reference**, on the same footing as a Dashboard Association
+(§3.15): it records where a Resource's telemetry lives so that an operator can be sent there from
+the Resource view (`VISION.md` §4.3, `M-15`). It is not a client. The MVP stores no backend
+credentials and issues no backend query, which is why no credential or last-query column exists
+below.
+
 | Column | Type | Constraints | Description |
 |---|---|---|---|
 | `id` | `UUID` | `PK` | UUIDv7 identifier |
 | `resource_id` | `UUID` | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT` | Resource represented by the backend data |
 | `signal_type` | `VARCHAR(16)` | `NOT NULL` | Enum: `METRICS`, `LOGS`, `TRACES` |
 | `backend_type` | `VARCHAR(32)` | `NOT NULL` | Backend family or protocol |
-| `backend_ref` | `VARCHAR(512)` | `NOT NULL` | Opaque stream, index, tenant, or query reference |
-| `resource_selector_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Backend labels/attributes used to correlate data to this resource |
-| `connection_secret_ref` | `VARCHAR(512)` | `NULL` | Secret-provider reference for backend access credentials |
-| `enabled` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Whether this source is available to authorized queries |
-| `last_successful_query_at` | `TIMESTAMPTZ` | `NULL` | Most recent successful backend query |
+| `backend_ref` | `VARCHAR(512)` | `NOT NULL` | Opaque stream, index, tenant or dataset reference locating this Resource's data within the backend |
+| `resource_selector_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Backend labels/attributes an operator would use to select data for this Resource. Stored for display; K9Ops never evaluates it |
+| `enabled` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Whether this reference is presented. Disabling hides it without deleting the mapping |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Creation timestamp (UTC) |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Last update timestamp (UTC) |
 | `version` | `INTEGER` | `NOT NULL DEFAULT 0` | Optimistic lock version |
@@ -320,6 +367,14 @@ no retention policy of its own and MUST NOT imply that backend data is available
 backend itself retains. Surfacing each source's effective retention is not a domain requirement
 and no retention column exists; a future feature that needs it must define both the requirement
 and its persistence.
+
+**No query capability in the MVP.** Correlating a reference is not reading the backend. Granting
+this table a client requires a SpecKit feature and a security review, and that feature must add
+the credential reference and the last-query timestamp itself, name which Check kind or view issues
+the query, and bound it by §3.12's execution boundary and by Constitution Principle II. Until then
+`connection_secret_ref` and `last_successful_query_at` are deliberately absent rather than
+nullable placeholders: a schema column no code writes is a promise the MVP has not made. Whether
+the capability should ever exist is left open in §15 item 9 rather than pre-answered by the schema.
 
 ### 3.10 `herd_resources`
 
@@ -376,27 +431,52 @@ In the MVP a Check is always scoped to exactly one resource (`checks.resource_id
 relaxing this constraint. A Check definition, a Check execution and a Check result remain
 distinct concepts; `check_results` is the persisted execution outcome.
 
+A Check is scoped to a Resource, not to a Resource *type*. Any Resource may carry any Check kind
+whose contract applies to it; there is no fixed resource-type/check-type matrix.
+
 #### `checks`
 
 | Column | Type | Constraints | Description |
 |---|---|---|---|
 | `id` | `UUID` | `PK` | UUIDv7 identifier |
 | `resource_id` | `UUID` | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT` | Observed resource |
-| `check_type` | `VARCHAR(32)` | `NOT NULL` | Enum: `SSH_HOST_HEALTH`, `APT_SECURITY_UPDATES`, `SYSTEMD_UNIT_STATUS`, `DOCKER_CONTAINER_STATUS`, `HTTP_ENDPOINT`, `DB_CONNECTIVITY` |
-| `config_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Check parameters (e.g., `unitName`, `expectedStatus`, `timeoutMs`, `engine`, `host`, `port`, `database`, `secretRef`) |
+| `check_kind` | `VARCHAR(64)` | `NOT NULL` | Registered check-kind key, e.g. `SSH_HOST_HEALTH`, `HTTP_ENDPOINT`, `TLS_CERTIFICATE_EXPIRY`. An open registry, **not** a database enum: adding or retiring a kind MUST NOT require a schema migration |
+| `contract_version` | `SMALLINT` | `NOT NULL DEFAULT 1, CHECK (contract_version >= 1)` | Version of the kind's configuration and result contract this row was validated against |
+| `config_json` | `JSONB` | `NOT NULL DEFAULT '{}'` | Kind-specific parameters validated against the registered contract, e.g. `unitName`, `expectedStatus`, `timeoutMs`, `engine`, `host`, `port`, `database`, `secretRef`, `warnBelowDays` |
 | `interval_seconds` | `INTEGER` | `NOT NULL DEFAULT 300, CHECK (interval_seconds >= 30)` | Polling cadence |
 | `enabled` | `BOOLEAN` | `NOT NULL DEFAULT TRUE` | Active toggle |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Creation timestamp (UTC) |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL` | Last update timestamp (UTC) |
 | `version` | `INTEGER` | `NOT NULL DEFAULT 0` | Optimistic lock version |
 
-`DB_CONNECTIVITY` applies to `DATABASE` resources. `config_json` carries `engine`, `host`,
-`port`, `database` and a `secretRef` URI. Raw credentials MUST NOT appear in `config_json`;
-only an opaque secret-provider reference is permitted (§1).
+`check_kind` is an open, registered vocabulary. A new kind is added by registering an adapter
+and publishing its contract; it MUST NOT require a schema migration. `contract_version` records
+which contract the stored configuration was validated against, so that results remain
+interpretable after a kind evolves. A check whose recorded `contract_version` is no longer
+supported MUST NOT be executed; it records `ERROR` with a summary naming the unsupported version.
 
-Additional check types are added incrementally; each new type must declare in this document
-whether it is a **health check** (contributes to `health_status` per §6.2 rule 1) or an
-**informational check** (contributes only to findings or metrics).
+A kind MAY declare the Resource types it supports. When it does, configuration for any other
+type is rejected at the API boundary; when it does not, the kind is type-agnostic. For example,
+`DB_CONNECTIVITY` applies to `DATABASE` resources and its `config_json` carries `engine`, `host`,
+`port`, `database` and a `secretRef` URI. Raw credentials MUST NOT appear in `config_json`; only an
+opaque secret-provider reference is permitted (§1).
+
+**Check contract.** Every registered kind publishes a versioned contract consisting of a JSON
+Schema for `config_json` and a result document. The result document MUST at minimum carry a
+status, a human-readable summary, optional metrics and optional findings; the adapter normalises
+it into `check_results` and, where present, `resource_findings` (§8, §3.13). The concrete schema
+is defined per kind and MUST be specified before that kind is implemented. A result document that
+does not satisfy its contract is stored as `ERROR`, never interpreted optimistically.
+
+**Execution boundary (Constitution Principle IV).** A kind is implemented by a platform adapter
+selected from the registry. Operators configure a kind and supply data; they do not supply code,
+scripts or shell command lines for the control plane to execute. A kind that needs remote
+execution uses a fixed, allowlisted, read-only operation whose parameters are validated — never a
+user-authored command. Checks MUST be read-only with respect to managed infrastructure (§16.2).
+
+Each registered kind MUST declare in this document whether it is a **health check** (contributes
+to `health_status` per §6.2 rule 1) or an **informational check** (contributes only to findings
+or metrics).
 
 #### `check_results`
 
@@ -419,7 +499,8 @@ whether it is a **health check** (contributes to `health_status` per §6.2 rule 
 Normalized, per-item security and maintenance findings. A resource may hold multiple concurrent
 findings of different severity, relevance and remediation state (`DOMAIN-MODEL.md` §11). A finding
 always belongs to exactly one resource: a condition affecting several resources is stored as one
-row per resource, correlated by `fingerprint` (§11 ruling). Raw
+row per resource, correlated by `fingerprint` (§11 ruling). Each finding also cites the evidence
+that established it — a Check result or an SBOM snapshot (§3.16). Raw
 aggregate counts remain available in `check_results.metrics_json`; this table is the durable,
 per-item record used for prioritisation and retention.
 
@@ -434,6 +515,7 @@ per-item record used for prioritisation and retention.
 | `dedup_key` | `VARCHAR(255)` | `NOT NULL` | Stable key so re-discovery updates a finding instead of duplicating it (e.g. `pkg:openssl:CVE-2024-XXXX`) |
 | `source_check_id` | `UUID` | `FK -> checks(id) ON DELETE SET NULL, NULL` | Check that produced the finding |
 | `source_result_id` | `UUID` | `FK -> check_results(id) ON DELETE SET NULL, NULL` | Result that first produced or last confirmed it |
+| `source_sbom_id` | `UUID` | `FK -> resource_sboms(id) ON DELETE SET NULL, NULL` | SBOM snapshot the finding was established against, when the evidence came from a supplied document (§3.16) |
 | `first_seen_at` | `TIMESTAMPTZ` | `NOT NULL` | First detection |
 | `last_seen_at` | `TIMESTAMPTZ` | `NOT NULL` | Most recent confirmation |
 | `resolved_at` | `TIMESTAMPTZ` | `NULL` | Set when `status` leaves `OPEN` |
@@ -447,6 +529,14 @@ per-item record used for prioritisation and retention.
   that history is preserved.
 - `CHECK ((status = 'OPEN' AND resolved_at IS NULL) OR (status <> 'OPEN' AND resolved_at IS NOT NULL))`
 - `CHECK (last_seen_at >= first_seen_at)`
+
+**Evidence attribution.** A finding cites its evidence whenever the evidence is retained: a Check
+result (`source_check_id` / `source_result_id`) or an SBOM snapshot (`source_sbom_id`). The
+columns are nullable because not every source has either — an integration or discovery path may
+report a condition directly. Such a finding MUST record its external reference in
+`details_json` instead, and MUST NOT be recorded with no identifiable origin at all
+(`DOMAIN-MODEL.md` §11). This is a write-path rule rather than a table constraint, so that a
+new evidence kind does not require a migration.
 
 **Discard mechanism (bounded growth):**
 
@@ -571,6 +661,64 @@ platform. K9Ops stores the association only; it never stores dashboard definitio
 referenced through `secret_ref` URIs (§1). Discovery of dashboards from an observability
 provider is later-phase; the MVP accepts manually configured associations only.
 
+### 3.16 `resource_sboms`
+
+Operator-supplied Software Bill of Materials snapshots, attached to a Resource (`VISION.md` `M-18`;
+`DOMAIN-MODEL.md` §11). An SBOM is **evidence about** a Resource, not a Resource: it has no
+`canonical_key`, never enters reconciliation (§5) and is never discovered by K9Ops. The MVP accepts
+documents produced by the operator's own tooling and stores only the association, the provenance
+and a normalized component inventory.
+
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `id` | `UUID` | `PK` | UUIDv7 identifier |
+| `resource_id` | `UUID` | `NOT NULL, FK -> resources(id) ON DELETE RESTRICT` | Documented resource |
+| `format` | `VARCHAR(24)` | `NOT NULL` | Enum: `CYCLONEDX_JSON`, `SPDX_JSON` |
+| `spec_version` | `VARCHAR(16)` | `NOT NULL` | Format version as declared by the document, e.g. `1.5`, `2.3` |
+| `source` | `VARCHAR(128)` | `NOT NULL` | Producing tool or pipeline as reported, e.g. `syft-1.9`, `trivy-0.50`, `ci-build-4711` |
+| `produced_at` | `TIMESTAMPTZ` | `NOT NULL` | Time the document declares it was produced (UTC) |
+| `ingested_at` | `TIMESTAMPTZ` | `NOT NULL` | Time K9Ops accepted the document (UTC) |
+| `document_digest` | `CHAR(64)` | `NOT NULL` | Lowercase SHA-256 of the accepted document, identifying the snapshot |
+| `component_count` | `INTEGER` | `NOT NULL DEFAULT 0, CHECK (component_count >= 0)` | Number of entries in `components_json` |
+| `components_json` | `JSONB` | `NOT NULL DEFAULT '[]'` | Normalized component inventory: `purl`, `name`, `version`, `ecosystem`, `supplier`, `licenses`. The raw document is not persisted |
+| `superseded_at` | `TIMESTAMPTZ` | `NULL` | Set when a newer snapshot becomes current for the Resource |
+| `created_at` | `TIMESTAMPTZ` | `NOT NULL` | Creation timestamp (UTC) |
+
+**Constraints:**
+
+- `UNIQUE (resource_id, document_digest)` — re-submitting an identical document is idempotent.
+- `CREATE UNIQUE INDEX uq_resource_sboms_current ON resource_sboms (resource_id) WHERE superseded_at IS NULL;`
+  — at most one current snapshot per Resource.
+- `CHECK (produced_at <= ingested_at + INTERVAL '24 hours')` — a producing host's clock may lead
+  the control plane by less than a day; a larger skew means the declared timestamp cannot be
+  relied on as a snapshot time and the document MUST be rejected rather than accepted with a
+  misleading `produced_at`.
+
+**Indexes:**
+
+- `CREATE INDEX idx_resource_sboms_resource ON resource_sboms (resource_id);`
+
+**Freshness.** A snapshot is current while `superseded_at IS NULL` and
+`now() - produced_at <= system_settings.sbom_stale_after_seconds` (§3.2). Staleness is computed,
+never stored, so that changing the setting re-evaluates every snapshot at once. Freshness is
+measured from `produced_at`, not `ingested_at`: re-uploading an old document does not make it
+fresh. Wherever findings derived from a snapshot are presented, a stale snapshot MUST be visible
+as such — its findings still describe a real composition, but an older one.
+
+**Vulnerability provenance.** The MVP does not match components against an advisory database.
+The conclusion that a component is vulnerable arrives as evidence from outside K9Ops — an
+operator-supplied result or a registered integration — and K9Ops' contribution is to keep that
+conclusion attached to the affected Resource, the component it names (`dedup_key`, §3.13) and the
+snapshot that declared it (`source_sbom_id`). Component-level matching, feed selection and
+scoring are later-phase (§16.2, `VISION.md` `OUT-07`).
+
+**Ingestion.** A submitted document is untrusted input: parsing MUST be bounded (byte size,
+nesting depth, component count) and MUST NOT execute or resolve anything the document declares.
+Accepting a snapshot, and superseding the previous one, each emit an `SBOM_INGESTED` audit event
+naming the actor and the Resource (§3.3). Redaction rules apply unconditionally
+(`constitution.md` Principle II); a document that cannot be normalized into the `components_json`
+shape is rejected outright rather than partially stored.
+
 ## 4. Domain Enumerations Reference
 
 - **`UserRole`**: `ADMIN` (full control + policy settings), `OPERATOR` (create/edit resources, request/approve ops), `VIEWER` (read-only access).
@@ -593,6 +741,7 @@ provider is later-phase; the MVP accepts manually configured associations only.
   | `SERVICE` | `APPLICATION` | Systemd unit, process, or application service |
   | `DATABASE` | `DATA` | Database engine instance |
   | `EXTERNAL_ENDPOINT` | `EXTERNAL` | SaaS, API, or third-party endpoint |
+  | `CERTIFICATE` | `SECURITY` | Stable certificate use/slot (`DOMAIN-MODEL.md` §4.2); the issued certificate is observed state, not a separate Resource |
   | `CONCEPTUAL` | `CONCEPTUAL` | Logical component pending implementation |
   | `K8S_CLUSTER` | `VIRTUAL` | Logical Kubernetes cluster (API server + nodes) |
   | `K8S_NODE` | `VIRTUAL` | Kubernetes node; carry underlying nature in `attributes_json.nodeKind` (`physical` / `virtual`) |
@@ -640,6 +789,8 @@ provider is later-phase; the MVP accepts manually configured associations only.
 
 - **`RelationshipProvenance`**: `MANUAL` (declared by a user), `DISCOVERED` (reported by an integration), `INFERRED` (derived from observations or configuration). Provenance is retained for every relationship (`DOMAIN-MODEL.md` §5.3).
 
+- **`SbomFormat`**: `CYCLONEDX_JSON`, `SPDX_JSON`. The format and its declared `spec_version` are recorded with each snapshot (§3.16); a document whose format or version is not supported is rejected, never coerced into a supported one.
+
 ## 5. Canonical Identity & Reconciliation Rules
 
 To prevent duplicate resources when discovering across SSH, Docker, or multiple Herds/Environments (`DOMAIN-MODEL.md` §4.2 & §13), every resource MUST compute a deterministic `canonical_key`:
@@ -658,6 +809,7 @@ Discovery absence alone MUST NOT delete a resource, its memberships, or its rela
 | `SERVICE` | `service:{host_canonical_key}:{unit_or_process_name}` | `service:host:machine-id:9f86...:nginx.service` | Matches systemd unit on canonical host |
 | `DATABASE` | `db:{host_canonical_key}:{engine}:{instance_or_db_name}` | `db:host:machine-id:9f86...:mysql:onlinetri` | Unique per host + engine + database name |
 | `EXTERNAL_ENDPOINT` | `ext:{scheme}://{lowercase_host}:{port}{normalized_path}` | `ext:https://api.deepseek.com:443/` | Shared across Herds/Environments without duplication |
+| `CERTIFICATE` | `cert-slot:{uuid_or_user_slug}` | `cert-slot:api-edge` | Identity is the slot, never the issuance: renewal, reissue or key rotation updates observed attributes without changing the key. Endpoints and hostnames are recorded in `resource_identifiers` |
 | `CONCEPTUAL` | `concept:{uuid_or_user_slug}` | `concept:customer-portal` | Refined via `REALIZED_BY` edges |
 | `K8S_CLUSTER` | `k8s:cluster:{sha256_of_cluster_uid}` (fallback `k8s:cluster:{api_server_url}`) | `k8s:cluster:9f86d081...` | Stable across API server re-addressing when UID is available |
 | `K8S_NODE` | `k8s:node:{cluster_canonical_key}:{node_uid}` | `k8s:node:k8s:cluster:9f86...:3f2e...` | Node re-registration with a new UID is a new node; the old one ages out via the ephemeral policy |
@@ -675,6 +827,22 @@ ephemeral — physically deletes pods absent for longer than
 `RESOURCE_LIFECYCLE_CHANGED` per deletion. This is the one carve-out from the
 "no auto-delete on discovery absence" rule (`DOMAIN-MODEL.md` §13.1) and is limited to resource
 types explicitly declared ephemeral.
+
+**Certificate identity and issuance.** A `CERTIFICATE` resource represents a stable certificate
+use/slot, not an issued certificate (`DOMAIN-MODEL.md` §4.2). Renewal, reissue or key rotation
+MUST NOT create a new resource: the current issuance is observed state. Its SHA-256 fingerprint,
+issuer, serial, validity window and subject alternative names are recorded in `attributes_json`;
+the endpoints or secret-store paths it serves are recorded in `resource_identifiers`. A single
+issued certificate may occupy several slots, and one slot may be served on several endpoints; the
+slot remains the identity in both cases. Certificate observations MUST NOT include private keys.
+Prior issuance is retained through `check_results` rather than a separate issuance table; issuer
+history and cross-endpoint coverage remain later-phase (§16).
+
+**SBOM snapshots are evidence, not resources.** A `resource_sboms` row (§3.16) documents a
+Resource; it has no canonical key, is never reconciled and never becomes a Resource of its own.
+Duplicate submissions are suppressed by `UNIQUE (resource_id, document_digest)`, and a newer
+snapshot supersedes the previous one for the same Resource instead of replacing it, so findings
+established against an earlier composition stay attributable.
 
 ## 6. Health & Security Roll-Up Rules
 
@@ -734,6 +902,26 @@ Operational health, security status, and maintenance status remain strictly inde
 Roll-up in the read-only MVP uses **active membership criticality only** and does **not**
 traverse `resource_relationships`. Dependency-aware health assessment (`DOMAIN-MODEL.md` §8.7)
 is a later-phase capability, consistent with `DOMAIN-MODEL.md` §3.4.
+
+Three invariants hold for every health computation in the MVP. A specification, query or API
+that violates one of them is wrong regardless of how plausible its output looks:
+
+1. **No Resource's `health_status` incorporates the health of another Resource.** A consumer
+   is never degraded because its dependency is. Dependency context is presented — the
+   dependency appears in the topology with its own health — not propagated. A Check on the
+   consumer may legitimately observe that the consumer cannot use its dependency; that is the
+   consumer's own evidence and the intended way to answer the question, not a propagation.
+2. **`resource_relationships` is never read by a health aggregation.** A dependency reaches an
+   Environment or Herd only when it holds its own `herd_resources` row, evaluated by that row's
+   `criticality`. `role_in_herd` describes the nature of the participation and does not
+   contribute to the arithmetic.
+3. **No stored value represents "dependency health".** There is no column, table, cache or API
+   field for it; the MVP exposes the fact by placing a Resource's own health next to the
+   Resources that rely on it.
+
+Invariant 2 is the one most likely to be broken by accident, typically by adding a recursive
+walk over dependencies into `herd_environments.health_status`. That is `OUT-04` work and
+requires this phase to be opened here first, not merely a query change.
 
 1. **Per-Environment Health (`herd_environments.health_status`):**
    - If `lifecycle_state = 'ARCHIVED'` or `reachability_mode = 'UNREACHABLE_LOCAL'` -> `UNKNOWN`.
@@ -832,7 +1020,8 @@ Rules:
 
 `DOMAIN-MODEL.md` §9 defines Notifications as a first-class concept. The MVP does not persist
 them. The reserved shape below records the contract so that later work does not invent a
-conflicting one.
+conflicting one. The inbox is deferred work, not a non-goal; `OUT-01` excludes incident
+management (`VISION.md` §7.5), which is why nothing below models escalation.
 
 | Concept | Reserved shape |
 |---|---|
@@ -846,7 +1035,9 @@ Rules carried over from the domain model:
 2. Notification severity is independent of resource health and MUST NOT be computed from it.
 3. A Notification MAY exist without a resolvable resource association (`source_id` nullable).
 4. Deduplication and correlation are progressive; `dedup_key` is the MVP-compatible hook.
-5. K9Ops is not an incident-management system; Notifications do not model escalation policies.
+5. K9Ops is not an incident-management system; Notifications do not model escalation policies
+   (`VISION.md` §9). No delivery-channel table is reserved, because no current objective
+   promises external delivery.
 
 ## 10. Dashboard Associations (Phase 1 — MVP)
 
@@ -941,6 +1132,7 @@ that reviewers can trace them without re-deriving the mapping.
 | Capabilities are determined per resource instance, not per type | `resources.management_mode`; §7 guardrail 1; explicit capability set deferred (§1) |
 | Health, security and maintenance are independent dimensions | `resources.health_status`, `security_status`, `maintenance_status`; §6.2 |
 | A resource may have multiple findings of different severity | `resource_findings` (§3.13); retention via `system_settings.finding_*` |
+| A finding must remain attributable to the evidence that established it | `resource_findings.source_check_id` / `source_result_id` / `source_sbom_id`; freshness in §3.16 |
 | No configured checks does not mean healthy | §6.2 rule 1 (`UNKNOWN`) |
 | Missing or stale information is never silently treated as healthy | §6.1 rules 3–4 |
 | Check definition, execution and result are distinct | §3.12 |
@@ -952,13 +1144,14 @@ that reviewers can trace them without re-deriving the mapping.
 | A vulnerability or available update does not authorise an operation | §7 guardrail 1 (`management_mode = 'MANAGED'`) |
 | Notifications are deferred; severity, lifecycle and per-user read state are separate | §9 |
 | Dashboard associations are references, not dashboard implementations | §10 |
+| External observability is reference-only in the MVP: no credentials, no query | §3.9 (no credential or last-query column); §3.15; `DOMAIN-MODEL.md` §10.2 |
 | Backup health is not inferred from source/destination health | §12 |
 | Saved views are projections, not copies of canonical resources | §13 |
 | Observations are not necessarily raw telemetry and may originate from many sources | MVP representation is distributed: `check_results` + `resources.attributes_json`/`last_observed_at` + `observability_sources`; no unified table (deferred, §1) |
 | Relevance and impact inform roll-up | `herd_resources.criticality`; `DOMAIN-MODEL.md` §3.5 |
 | Ephemeral runtime instances must not become new logical services | `K8S_WORKLOAD` is the logical service; `K8S_POD` ephemeral policy (§5) |
 | Push-reported staleness uses a declared interval | §6.1 rule 4 (interval resolution order) |
-| Dependency-aware health is later-phase | §6.3 note; no dependency traversal in MVP |
+| Dependency-aware health is later-phase | §6.3 invariants (no cross-Resource incorporation, no relationship traversal, no stored dependency health); `OUT-04` |
 
 ## 15. Open Questions
 
@@ -991,6 +1184,22 @@ that reviewers can trace them without re-deriving the mapping.
    and retention policies for new integrations require feature specifications before implementation.
    No decision to add those features to the MVP is implied.
 
+7. **SBOM freshness window** (§3.16). `sbom_stale_after_seconds = 604800` (7 days) is a proposal
+   derived from a typical CI cadence, not from operational data. The window applies to
+   `produced_at`, so re-uploading an old document does not make it fresh. A stale snapshot is
+   still stored and its findings still counted; only their currency is qualified.
+
+8. **SBOM documents vs. inventories** (§3.16). The MVP stores a normalized component inventory
+   and a digest, not the submitted document. Re-deriving an inventory from a stored document, or
+   attesting the document's own signature or provenance chain, would need the raw document
+   retained and a decision about its storage cost and sensitivity. Not decided here.
+
+9. **Whether K9Ops should ever query an observability backend** (§3.9). The read-only MVP
+   stores references and holds no credentials, so the question is open rather than answered in
+   the negative. If a future spec wants a Check to evaluate a backend query, that spec must decide
+   the credential scope, the query allowlist and the read-only bound; §3.9 deliberately leaves no
+   column behind that would let the capability appear without those decisions.
+
 ## 16. Reference-Scenario Coverage and Deferred Contracts
 
 The three reference scenarios exercise capabilities beyond the MVP. The following is a
@@ -1003,7 +1212,7 @@ before implementation. No live infrastructure has been checked by this analysis.
 | Traditional web stack, separate applications, services and databases | `HOST`, `SERVICE`, `DATABASE`, `CONCEPTUAL`, resource checks and relationships | A `SERVICE` can represent a logical application as well as a process; its existing host-based canonical key limits portability. A dedicated web-application type and host-independent identity are candidates, not MVP types. |
 | Inventory before discovery | Conceptual resources and manual entry | A `HOST` still requires a physical/virtual category and a machine-ID or SSH-key-based canonical key. An unknown host nature or identity cannot be honestly represented as a `HOST` under the current contract; a provisional identity and later reconciliation need a feature decision. |
 | Shared host or external service across Herds | One canonical resource, `herd_resources`, membership criticality and relationship provenance | Sharing requires a verified identity; unrelated domains or endpoint paths must not be presumed identical. The MVP rolls up active memberships, not dependency edges. |
-| Certificates and manually managed renewal | `EXPIRING_CERTIFICATE` finding kind only; HTTP checks can test endpoint availability | No certificate resource, expiry producer, issuer history or coverage check. Candidate contracts below. |
+| Certificates and manually managed renewal | `CERTIFICATE` resource type, `TLS_CERTIFICATE_EXPIRY` check and `EXPIRING_CERTIFICATE` finding kind | Issuer history, cross-endpoint coverage and automated renewal remain later-phase; the MVP records the current issuance as observed state. |
 | DNS, SPF, DKIM, DMARC and MTA-STS | HTTP checks can observe a published policy; generic resources can record non-secret context | No DNS zone or record check, DMARC ingestion, or dedicated mail-auth finding kind. DNS publication, policy and actual mail authentication are separate evidence. |
 | Container runtime and database availability | `DOCKER_ENGINE`, `CONTAINER`, `DATABASE`, `DOCKER_CONTAINER_STATUS`, `DB_CONNECTIVITY` | Running is not readiness; the database may be private to the host or container network. MVP does not specify a routable, identity-bearing executor for checks against it. |
 | Storage capacity, mount identity and durability | Non-secret paths and mount metadata may be recorded as attributes | No storage/volume type, mount or filesystem identity, capacity or integrity check. Neither a mount nor an existing volume establishes backup or data presence. |
@@ -1012,20 +1221,12 @@ before implementation. No live infrastructure has been checked by this analysis.
 | Image, deployment and schema drift | Findings can represent `OUTDATED_VERSION` or `CONFIG_DRIFT` when a trustworthy source exists | No prescribed comparison producer, release/migration history or deployment-state integration. Deployment-time dependencies do not automatically imply a runtime dependency. |
 | Backup freshness and restore evidence | Backup concepts are reserved in §12 | Backup domain is deferred. SSH, TCP, file timestamps or local persistence do not establish successful backup or recoverability. Unknown evidence remains unknown. |
 | Probe perspective | `check_results.execution_location` stores a broad location kind | It does not identify a particular probe, its network perspective or the executor used for `localhost` and private targets. Multiple network viewpoints require future contracts. |
-| Notifications and external dashboards | Dashboard associations are MVP (§3.15, §10); notifications are reserved in §9 | Notifications are not available in the MVP; findings must not be represented as already implemented notifications. Dashboard links are operator-configured references only, never live integrations. |
+| Notifications and external dashboards | Dashboard associations are MVP (§3.15, §10); notifications are deferred, and §9 defines nothing | Notifications are not available in the MVP; findings must not be represented as already implemented notifications. Dashboard links and telemetry source references are operator-configured references only, never live integrations: no credential is held and nothing is queried (§3.9). |
 
 ### 16.1 Candidate resource and identity contracts
 
-- **Certificate:** A future certificate resource represents an explicitly identified, stable
-  certificate use/slot (`DOMAIN-MODEL.md` §4.2). Its canonical key MUST be independent of hostname changes, certificate
-  fingerprint, public-key fingerprint and renewal; an allocated UUID or immutable operator
-  identifier is a candidate. Track each observed issued certificate separately by the SHA-256
-  fingerprint of its DER-encoded certificate, with public metadata such as issuer, serial,
-  validity and subject alternative names. A new issuance or reused key changes the observed
-  version, not the resource identity; record observation time and preserve prior issuance history.
-  The same issued certificate may serve multiple slots and one slot may serve multiple endpoints.
-  Certificate observations MUST NOT include private keys. Removal or decommissioning still
-  requires the authorized, audited lifecycle transition in §5.
+Certificate is no longer a candidate: it is an MVP resource type, defined in §4 and §5.
+
 - **DNS zone:** A future zone identity must be scoped by the authoritative DNS context as well
   as a normalized zone name, so private/split-horizon zones with the same name do not merge.
   Record checks need an explicit resolver or authoritative-server perspective. A wildcard DNS
@@ -1044,14 +1245,15 @@ before implementation. No live infrastructure has been checked by this analysis.
 
 ### 16.2 Candidate check and finding contracts
 
-The following are candidate capabilities, not values of the MVP `check_type` or `FindingKind`
+The following are candidate capabilities, not values of the MVP `check_kind` registry or `FindingKind`
 enums:
 
 | Capability | Required distinction |
 |---|---|
 | TCP, SMTP and delivery checks | TCP reachability does not prove protocol authentication, provider acceptance or recipient delivery. Delivery testing requires a controlled recipient and explicit side-effect policy. |
-| TLS certificate and DNS record checks | Assess the presented or configured certificate, hostname coverage and expiry separately; normalize multi-value DNS records and preserve resolver perspective. A wrong DNS answer need not cause every HTTP probe to fail. |
+| TLS certificate and DNS record checks | The MVP covers presented-certificate expiry only (`TLS_CERTIFICATE_EXPIRY`). Hostname coverage, chain validation, trust-anchor choice and resolver perspective remain candidate. Normalize multi-value DNS records and preserve resolver perspective; a wrong DNS answer need not cause every HTTP probe to fail. |
 | Software/version and deployment comparison | Compare trustworthy observed versions or image digests against explicitly configured expectations; versions need ecosystem-aware comparison. Findings do not by themselves change operational health. |
+| Component-level advisory matching | The MVP relates externally produced vulnerability conclusions to a `resource_sboms` snapshot (§3.16); it does not itself match components against an advisory database. Choosing a feed, pinning its version, defining the matching rule and scoring prioritisation (`VISION.md` `OUT-07`) must be specified before implementation. An unmatched component is not evidence of safety. |
 | Storage capacity, mount integrity and file freshness | Evaluate the intended backing filesystem, mount and expected data separately; file age is not proof of backup completion. |
 | Worker and queue progress | Measure available evidence such as heartbeat, oldest pending work, failures and progress over a defined window. No pending work must not be interpreted as a stalled worker. |
 | Authenticated integration and journey checks | Identify consumer, provider, credentials by secret reference, and the verified capability; endpoint reachability is not successful application use. |
@@ -1074,7 +1276,8 @@ configuration, results, findings, logs or audit records.
 
 Finding sources must distinguish a fresh, successful assessment for each relevant dimension
 from absent or stale evidence. A clean result for one dimension cannot establish another is
-clean. The current §3.13 time-only stale auto-resolution policy cannot establish that an
+clean. The SBOM snapshot rule in §3.16 is the MVP instance of this principle: freshness is
+computed from `produced_at` and shown rather than assumed. The current §3.13 time-only stale auto-resolution policy cannot establish that an
 infrequent or missing source actually recovered; in particular, it cannot support daily or
 late mail reports as proof of resolution. Before such sources are implemented, specify
 source-aware confirmation, freshness, reopening and retention behavior without interpreting
@@ -1105,7 +1308,7 @@ observations fit but the stated outcome is not fully supported by the MVP.
 
 | Reference walkthrough | Assessment | Limitation |
 |---|---|---|
-| OnlineTri A — certificate expiry and renewal | Partial | No expiry check or certificate resource; future stable slot and issued-certificate history replace the reference's new-resource-on-renewal proposal. |
+| OnlineTri A — certificate expiry and renewal | Supported | Certificate slot resource, expiry check and expiry finding are in the MVP; issuance history and renewal remain later-phase. |
 | OnlineTri B — DNS mismatch | Partial | Endpoint checks and dependencies exist, but DNS record assessment and dependency propagation do not. |
 | OnlineTri C — mail authentication reports | Not supported | No report ingestion or mail-auth finding; late or missing reports cannot establish recovery. |
 | OnlineTri D — application version | Partial | Informational findings exist, but no software-version check or authoritative version source is specified. |

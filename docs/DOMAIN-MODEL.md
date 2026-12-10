@@ -1,10 +1,10 @@
 # K9Ops Domain Model
 
-**Version:** 0.9  
+**Version:** 0.14  
 **Status:** Working draft  
 **Project:** K9Ops — Operations under control. Observe. Protect. Maintain.
 
-*Aligned with Product Vision v0.4*
+*Aligned with Product Vision v1.8*
 
 ## 1. Purpose
 
@@ -138,7 +138,7 @@ A Herd (and each of its Environments) provides a context for:
 
 Herd and Environment health must reflect the operational context, including the impact of dependencies and configured checks, rather than simply aggregating raw component states.
 
-In the read-only MVP, health is rolled up from active resource memberships; dependency-aware health is a later-phase capability.
+In the read-only MVP, health is rolled up from active resource memberships; a dependency therefore influences a Herd only through its own membership, and dependency-aware health is a later-phase capability (`OUT-04`).
 
 Archived and `UNREACHABLE_LOCAL` Environments do not contribute to Herd health. All other active Environments, including testing, staging, production and custom Environments, contribute.
 
@@ -298,7 +298,7 @@ Initial categories may include:
 
 These categories are descriptive and may evolve. They must not impose restrictions on the kinds of Resources that can be represented.
 
-The read-only MVP persists a coarser subset of this list: `Conceptual`, `Physical`, `Virtual`, `Runtime`, `Application`, `Data` and `External`. `Security and lifecycle` and `Operational` resources are represented through their resource type and attributes until the persisted category set is extended; they must not be forced into an unrelated category to satisfy a storage constraint.
+The read-only MVP persists a coarser subset of this list: `Conceptual`, `Physical`, `Virtual`, `Runtime`, `Application`, `Data`, `External` and `Security` (certificates). `Operational` resources are represented through their resource type and attributes until the persisted category set is extended; they must not be forced into an unrelated category to satisfy a storage constraint.
 
 Where a coarse category would misrepresent a resource, the more specific nature is carried as an attribute rather than by adding a category. Kubernetes clusters and nodes are categorised `Virtual` in the MVP, with the underlying machine nature recorded as an attribute; namespaces, workloads and pods are `Runtime`.
 
@@ -636,6 +636,12 @@ The model must not assume that every Check returns a simple Boolean result or a 
 
 Checks are configurable by users.
 
+A Check is configured, not programmed. Each check kind is provided by a registered adapter behind
+a versioned contract that validates its configuration and describes its result; an operator
+selects a kind and supplies configuration, and never supplies code or a command line for K9Ops to
+execute. A kind is not bound to one resource type: any Resource may carry any kind whose contract
+applies to it (`DATA-MODEL.md` §3.12, Constitution Principle IV).
+
 A resource may have zero, one or multiple checks. K9Ops may provide reusable check templates, but must not impose a universal set of checks on every resource.
 
 In the MVP, Checks are associated with resources only. Relationship-, Environment- and Herd-scoped Checks are later-phase capabilities.
@@ -785,9 +791,7 @@ The initial implementation may use a small number of execution locations without
 
 ### 8.7 Health assessments
 
-Health is an assessment derived from observations, check results, dependencies and applicable policies.
-
-It is not an intrinsic property of a resource's identity.
+Health is an assessment, not an intrinsic property of a resource's identity. For a Resource it is derived from observations, check results and applicable policies; for an Environment or Herd it is derived from the operational context carried by membership (§3.5). Dependencies contribute to it only through their own membership: in the read-only MVP no Relationship is traversed by any health assessment (§3.4).
 
 Initial operational health states:
 
@@ -813,9 +817,9 @@ The health of a dependency and the health of a consumer are not necessarily iden
 
 For example, an external API may be operational while an application cannot authenticate against it.
 
-A provider may also be available while the application cannot use it because its quota has been exhausted. These are different operational conditions and should be represented separately.
+A provider may also be available while the application cannot use it because its quota has been exhausted. These are different operational conditions and should be represented separately. That distinction is also why no assessment derives one from the other: a dependency's condition is reported beside its consumers rather than folded into them, and the evidence that a specific consumer can use it comes from an observation of that consumer — a Check — not from the dependency's state.
 
-Herd and Environment health must take into account their operational context, relevant resources, dependencies and configured Herd-level checks. They must not be calculated solely by aggregating every component's status without considering relevance and impact. In the read-only MVP, that relevance is expressed by the criticality and role carried by each resource membership (§3.5).
+Herd and Environment health must take into account their operational context, relevant resources, dependencies and configured Herd-level checks. They must not be calculated solely by aggregating every component's status without considering relevance and impact. In the read-only MVP, that relevance is expressed by the criticality carried by each resource membership (§3.5); role describes the nature of the participation and does not affect the assessment.
 
 ### 8.8 Independent operational dimensions
 
@@ -838,6 +842,8 @@ The visual interface must make these dimensions distinguishable.
 A Notification is a human-readable operational message indicating that an event, condition or finding deserves attention.
 
 Notifications provide a unified way for K9Ops users to discover relevant issues across resources and Herds.
+
+The read-only MVP persists and delivers no Notifications. This section defines the concept so that later work does not invent a conflicting one, and `DATA-MODEL.md` §9 reserves its shape. Until it is implemented, the same conditions are carried by Check results, health assessments and Findings; the deferral removes a channel, not a fact.
 
 They may originate from:
 
@@ -918,7 +924,9 @@ K9Ops should progressively support notification deduplication and correlation.
 
 For example, repeated Prometheus alerts concerning the same resource and condition may be grouped or updated rather than generating an unlimited number of independent notifications.
 
-More advanced incident grouping and incident-management workflows may be introduced later. Notifications do not, by themselves, imply a complete incident-management system.
+More advanced grouping and correlation belong to the same deferred capability. Notifications do not, by themselves, imply a complete incident-management system.
+
+Notification is a product capability and is deferred; incident management is outside the domain. Escalation policies, on-call rotations, paging, delivery guarantees and SLA tracking are not modelled here and are not intended to be (`VISION.md` §9).
 
 ## 10. External Observability Integrations and Dashboards
 
@@ -962,6 +970,8 @@ Its own operational persistence should focus on information such as:
 
 K9Ops may query external telemetry systems when required to evaluate checks, explain resource health or provide contextual information.
 
+The read-only MVP does not. It retains references and metadata only: it holds no backend credential and issues no backend query, so an unreachable backend cannot change an assessment (`VISION.md` §4.3). A later phase that needs to query must first define which Check kind or view issues the query, which credentials it may use, and how the execution stays read-only. A Check that evaluates a backend query (§8.2) is a Check like any other, governed by its own registered contract and owning its own credential and query shape; an Observability Source never does. The distinction is what keeps the reference a reference.
+
 It should retain references and relevant metadata rather than unnecessarily copying complete telemetry datasets.
 
 ### 10.3 External alerts
@@ -977,6 +987,8 @@ K9Ops should be able to:
 - Preserve the originating source and reference.
 
 An external alert may generate a Notification directly without requiring a corresponding K9Ops Check.
+
+No alert ingestion path exists in the read-only MVP: the only destination for an external alert is a Notification, and Notifications are not persisted until their phase is opened (§9.1). In the MVP the equivalent signal is a Check whose result expresses the same condition. Ingesting alerts without a Notification would not be a useful intermediate state, because the alert would have nowhere to surface.
 
 ### 10.4 Dashboard associations
 
@@ -1021,6 +1033,8 @@ Examples include:
 A resource may have multiple findings with different severity, relevance and remediation status.
 
 Findings may originate from Checks, integrations, discovery or security intelligence sources.
+
+A finding must remain attributable to the evidence that established it. When the evidence is a Check result or an SBOM snapshot, the finding cites that evidence, so a conclusion can always be read against the observation — or the software composition — it was derived from. Evidence ageing does not retract a finding, but it does qualify its currency: a finding established from a superseded or stale snapshot must be visible as such rather than presented as current.
 
 A finding must be associated with a specific Resource. Its lifecycle and remediation status must remain distinct from the health of that resource.
 

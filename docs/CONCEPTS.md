@@ -2,7 +2,7 @@
 
 _Companion to [VISION.md](VISION.md) — the reasoning and definitions behind the vision, not a second source of scope._
 
-**Version 1.0** — split out of `VISION.md` during the 1.2 revision.
+**Version 1.6** — External observability kept reference-only: a telemetry source reference is a link, not a client, so the MVP holds no backend credential and issues no backend query. Dependency health presented rather than computed in the MVP, with computed impact analysis deferred to `OUT-04`. Notifications split into deferred inbox and excluded incident management. SBOM as operator-supplied evidence with provenance and attribution, not an analysis input. Check kinds are registered, contract-driven and not bound to a resource type; Certificate is an MVP resource type. Aligned with vision 1.8. Originally split out of `VISION.md` during the 1.2 revision.
 
 ## How to use this document
 
@@ -10,7 +10,7 @@ _Companion to [VISION.md](VISION.md) — the reasoning and definitions behind th
 
 Read it when implementing a capability, when a term's meaning is unclear, or when a specification must justify a design choice.
 
-**Authority.** [constitution.md](../.specify/memory/constitution.md) prevails over both files. [DOMAIN-MODEL.md](DOMAIN-MODEL.md) owns normative vocabulary; where this file paraphrases a domain concept, the domain model wins. Nothing here may be read as weakening a `MUST` or `MUST NOT` in [VISION.md](VISION.md), and the §4.5 MVP gate is stated there rather than here.
+**Authority.** [constitution.md](../.specify/memory/constitution.md) prevails over both files. [DOMAIN-MODEL.md](DOMAIN-MODEL.md) owns normative vocabulary; where this file paraphrases a domain concept, the domain model wins. Nothing here may be read as weakening a `MUST` or `MUST NOT` in [VISION.md](VISION.md), and the MVP gate that [VISION.md](VISION.md) §4.5 names is stated there rather than here.
 
 ## Part I — Operational context
 
@@ -20,7 +20,7 @@ Read it when implementing a capability, when a term's meaning is unclear, or whe
 
 Prometheus and compatible systems remain responsible for metrics collection and time-series storage, Grafana for dashboard creation and detailed telemetry visualisation, and OpenSearch and similar systems for log storage and analysis.
 
-K9Ops integrates with these systems and correlates their information with its own resource model. It may query them, reference their data and link to their interfaces, but it does not take ownership of their specialised responsibilities.
+K9Ops integrates with these systems and correlates their information with its own resource model. Its MVP form is a stored reference and a link: from a Resource an operator can reach the backend that holds its telemetry. Querying those systems is a later phase. K9Ops never takes ownership of their specialised responsibilities.
 
 Its distinctive value is the operational context connecting otherwise separate information sources.
 
@@ -127,13 +127,19 @@ K9Ops should provide a coherent view of operational health at three levels:
 - **Dependency health:** can a consumer successfully use a dependency?
 - **Herd health:** is the application ecosystem operational?
 
-Health is an assessment, not an intrinsic property of a Resource. It is derived from configured checks, available observations, dependency relationships and operational context, and a Check result is one input to that assessment rather than the assessment itself.
+Only the first and third are computed in the read-only MVP. Dependency health is the level that cannot be faked: whether a consumer can use a dependency cannot be read off the dependency's own state, because the two can differ — an API that answers but rejects the consumer's credentials, a provider that is available while its quota is exhausted (`DOMAIN-MODEL.md` §8.7). Answering that question needs per-consumer evidence, and until it exists K9Ops reports the dependency's own health and declines to infer usability from it.
 
-Herd health should take dependencies and operational relevance into account rather than simply aggregating the status of its servers: a critical database dependency and an unimportant development server should not have equal influence on the overall assessment.
+Where an operator needs the answer, they express it as a Check on the consumer — an authenticated request, a query, a small transaction — and the result is evidence about that consumer rather than an inference drawn from the dependency. That is the intended MVP path: observe the usability, do not derive it.
+
+What the MVP guarantees is visibility, not computation. For a dependency that is itself represented as a Resource, an operator sees its condition against the Resources that rely on it, and the topology is where that reasoning happens. What does not happen is propagation: a degraded dependency does not degrade a consumer, and a dependency's failure reaches an Environment or Herd only when the dependency is itself a member of that Environment or Herd, and only through its own membership. Deriving impact from the dependency graph is the deferred capability excluded by `OUT-04` — analysis is deferred, visibility is not.
+
+Health is an assessment, not an intrinsic property of a Resource. It is computed from configured Checks and available observations, and a Check result is one input to that assessment rather than the assessment itself. How an assessment travels upward is a separate question, answered by the criticality recorded on each Herd membership; in the read-only MVP that membership data is the whole of the upward influence and no Relationship is traversed (`DATA-MODEL.md` §6.3). Role within the Herd describes the nature of the participation and does not affect the assessment (`DOMAIN-MODEL.md` §3.5).
 
 K9Ops should support criticality per Herd membership, so that the same Resource can matter a great deal in one Herd and hardly at all in another. Criticality determines how a Resource's condition contributes to Environment and Herd assessments; it does not change the Resource's own health, and it is not the same thing as the severity of a Finding (`DOMAIN-MODEL.md` §3.5, §11.1).
 
-The assessment must also account for the quality and coverage of available information. Missing information must not be silently interpreted as healthy; stale information must be distinguishable from current information; a failed Check execution must not automatically imply a failed Resource; incomplete assessment coverage must remain visible; and a dependency failure may affect a Herd even when its own Resources appear healthy.
+Herd health must not be a naive aggregate of its members, and the MVP meets that requirement through membership rather than topology: a database entered as a `Critical` dependency and an unimportant development server do not have equal influence on the assessment, even though no edge between them is followed. Extending the same requirement to dependencies that are not members is the deferred capability.
+
+The assessment must also account for the quality and coverage of available information. Missing information must not be silently interpreted as healthy; stale information must be distinguishable from current information; a failed Check execution must not automatically imply a failed Resource; incomplete assessment coverage must remain visible; a dependency that is a Herd member must degrade the Herd even when every other member looks healthy; and a dependency that no Check covers must not be treated as satisfied by default.
 
 Operational health must remain distinct from security and maintenance status. A Resource may be operationally healthy while exposed to a critical vulnerability, or degraded while fully patched, and K9Ops must present these dimensions separately rather than collapsing them into a single status.
 
@@ -145,13 +151,11 @@ Findings should be associated with the most relevant Resource, Relationship, Her
 
 A Finding is distinct from a Notification, which is a human-readable operational communication informing someone about an event, condition or Finding. A Finding can exist without generating a Notification, and several Notifications may relate to the same underlying Finding; repeated reports of the same condition should progressively be deduplicated and correlated rather than overwhelming operators.
 
-Incident management may eventually build upon Findings and Notifications, but K9Ops does not initially aim to become a full incident-management platform.
+Incident management may be built on top of Findings and Notifications by other tools, but K9Ops does not aim to become an incident-management platform (`VISION.md` §9).
 
 ## Part III — Product objectives
 
 K9Ops aims to provide eight complementary capabilities. Each objective below states the full commitment; [VISION.md](VISION.md) §4 states the short form that specifications are held to.
-
-K9Ops aims to provide eight complementary capabilities.
 
 ### 4.1 Infrastructure and operational inventory and topology
 
@@ -169,7 +173,7 @@ An interactive graphical view is a primary interface of K9Ops, not a secondary r
 
 It should let operators navigate from high-level logical components down to implementation details, identify dependencies and understand which components require attention.
 
-The topology should also help operators identify the potential impact of a resource condition or operational change.
+The topology should also help operators identify the potential impact of a resource condition or operational change. In the read-only MVP that help is presentational: the graph shows the Relationships, shows each Resource's own health, and lets an operator follow a path and draw the conclusion. Nothing computes that conclusion, and no assessment crosses a Relationship (`OUT-04`).
 
 ### 4.2 Configurable operational checks
 
@@ -188,11 +192,11 @@ Checks should be able to evaluate conditions such as:
 - Backup status and recovery verification.
 - External service availability and contractual or operational limits.
 
-These examples are not an exhaustive catalogue. Operators must be able to define checks for resources and conditions that K9Ops does not explicitly anticipate.
+These examples are not an exhaustive catalogue. Operators must be able to define Checks for resources and conditions that K9Ops does not explicitly anticipate, by combining a registered Check kind with their own thresholds and configuration; a condition that no registered kind can express requires a new kind.
 
 A Resource may have zero, one or multiple Checks.
 
-Checks should be independently defined and reusable. A Check definition, a Check execution and a Check result remain distinct concepts, and the persisted representation of each is fixed by `DATA-MODEL.md` §3.12. Check definition versioning is not part of the current domain or data model; if it is wanted, it must be specified there before it appears in a feature.
+Checks should be independently defined and reusable. A Check definition, a Check execution and a Check result remain distinct concepts, and the persisted representation of each is fixed by `DATA-MODEL.md` §3.12. The kind's configuration and result contract is versioned and recorded with each Check; per-instance versioning of a Check's own definition is not part of the current domain or data model, and if it is wanted it must be specified there before a feature relies on it.
 
 Checks should also eventually be able to target Relationships, Environments and entire Herds, for example to evaluate a connection between two components or the end-to-end behaviour of an operational scope.
 
@@ -200,9 +204,9 @@ In the initial release, Checks are Resource-scoped only.
 
 K9Ops provides reusable Check templates and integrations for common use cases to reduce effort, without forcing them on every Resource. `DOMAIN-MODEL.md` §8.3 defines what a template is; `DATA-MODEL.md` does not persist templates as a separate entity, so a specification that needs user-managed templates must establish that in the data model first.
 
-Checks can use different mechanisms, including HTTP endpoints, scripts, SSH commands, Prometheus queries and external integrations.
+Check kinds are provided by registered adapters and are not bound to one resource type: any Resource may carry any kind whose contract applies to it. An operator configures a kind rather than writing code, a script or a shell command for K9Ops to execute. Registered kinds may cover HTTP endpoints, SSH observations, TLS certificate expiry and external integrations; each validates its configuration and returns a JSON result that K9Ops normalises. Because the registry is open, a kind that evaluates a query against a telemetry backend — a Prometheus expression, an OpenSearch query — is a later adapter rather than a schema change. The MVP ships none: the read-only MVP's external-observability surface is reference and link only (§4.3), so a query kind would be the first thing to extend past it, and its contract must state the credentials, the allowed query shape and the read-only bound.
 
-Check execution must be bounded by explicit execution constraints and permissions. Custom implementations must not implicitly receive privileged access to infrastructure.
+Check execution must be bounded by explicit execution constraints and permissions. A Check kind must not implicitly receive privileged access to infrastructure.
 
 K9Ops should also make it practical to create checks for less common resources. In the read-only MVP this is supported through prompt templates for use with an operator's own AI assistant (§4.8). AI-assisted generation of Check implementations that K9Ops then executes is a later-phase capability, because executing generated code on managed hosts requires the target and command allowlisting, execution contract and audit controls described in the constitution.
 
@@ -220,17 +224,19 @@ Deeper integration can evolve over time, but the initial concept should remain l
 
 K9Ops does not require users to create or maintain their dashboards within K9Ops, and dashboard design and telemetry visualisation remain the responsibility of the external platform.
 
-In the read-only MVP this is reference-only delivery: an operator records the links, and K9Ops presents them in context.
+In the read-only MVP this is reference-only delivery: an operator records the links, and K9Ops presents them in context. The same applies to a telemetry source reference — a record that a Resource's metrics, logs or traces are held in a particular backend, so that an operator can be sent there from the Resource view. It does not query, proxy, embed or poll the external system, and it holds no backend credentials.
 
-It does not query, proxy, embed or poll the external system, and an unreachable dashboard never affects a Resource's health.
+Because there is no client, an unreachable dashboard or backend never affects a Resource's health. That follows from the shape of the reference rather than from a policy that suppresses the error: there is nothing present that could fail. Correlation metadata is also not telemetry — knowing which index holds a Resource's logs is not a substitute for reading them, and the MVP draws no conclusion from the mapping.
 
 ### 4.4 Notifications
 
-K9Ops brings together actionable information from its own Checks, maintenance operations, security Findings and external monitoring systems.
+K9Ops should bring together actionable information from its own Checks, maintenance operations, security Findings and external monitoring systems.
 
-Notifications are discoverable through a global inbox as well as through Herd and Resource views, and users can read, acknowledge and resolve them, with read state tracked per user.
+Notifications should be discoverable through a global inbox as well as through Herd and Resource views. Reading, acknowledging and resolving are three distinct actions: read state is per user, and neither reading nor acknowledgement resolves the underlying condition (`DOMAIN-MODEL.md` §9.3).
 
-Notifications are not part of the read-only MVP. The inbox, delivery channels, acknowledgement, deduplication and correlation are a later-phase capability; until they exist, important conditions are surfaced through Resource and Herd health, Findings and Check results.
+Notifications are not part of the read-only MVP, which does not persist them. Until they exist, important conditions are surfaced through Resource and Herd health, Findings and Check results — the information is already there, and what is missing is only the routing of attention. That is what makes the deferral affordable rather than a gap in observability.
+
+Deferral is not exclusion, and the two halves of `OUT-01` must not be conflated. The inbox, per-user read state, acknowledgement and progressive deduplication and correlation are deferred work: that is the objective stated in `VISION.md` §4, objective 4.4, and `DOMAIN-MODEL.md` §9 defines the concept. External delivery channels — email, chat, webhook — are promised by no current objective and would need their own specification. Incident management — escalation policies, on-call rotations, paging and delivery guarantees, SLA tracking, third-party incident platforms — is out of scope (`VISION.md` §9). An inbox does not make K9Ops an incident-management system: it records that a condition deserves attention, not who is obliged to answer for it.
 
 ### 4.5 Security and lifecycle intelligence
 
@@ -252,13 +258,17 @@ Help operators prioritise remediation according to security risk, operational im
 
 Rather than reimplement specialised inspection, scanning or analysis engines when mature tools already exist, K9Ops integrates with established tools and protocols to collect their results, normalise the information and associate it with the relevant Resources and Herds.
 
-The read-only MVP gate for this objective is a binding boundary, stated in [VISION.md](VISION.md) §4.5 and not repeated here. The rest of the objective applies beyond the MVP.
+Where no mature tool expresses the condition the operator cares about, the operator defines a Check (§4.2) instead. The two paths complement each other: an integration consumes a conclusion produced elsewhere, while a Check expresses the operator's own criteria, thresholds and, where needed, execution mechanism.
 
-#### Beyond the MVP
+The read-only MVP gate for this objective is a binding boundary, stated in [VISION.md](VISION.md) §4 (the MVP gate, declared normative by objective 4.5) and not repeated here. The rest of the objective applies beyond the MVP.
 
-SBOMs are the entry point, not the ceiling.
+#### Evidence beyond the MVP
 
-Later phases should provide a common framework for associating other evidence with Resources: vulnerability scanners, configuration analysis tools, network inspection, certificate checks, package managers and external security platforms.
+An SBOM is one evidence source among several, not the entry point.
+
+Within the MVP an SBOM is treated as evidence an operator supplies, not as input to an analysis engine. K9Ops keeps the snapshot — its format, producer, production time, document digest and normalized component inventory — relates it to the Resource and attributes Findings to the snapshot they were established from, so a conclusion can always be read against the composition it describes. Matching components against an advisory database, choosing and versioning a feed, and prioritising by exploitability or dependency impact are beyond the MVP; the conclusion arrives from a registered integration or from an operator-supplied result. An SBOM with no Finding against it means no conclusion was reported, not that the Resource is unaffected.
+
+The operator decides which conditions matter and which evidence establishes them. Later phases should provide a common framework for associating that evidence with Resources: vulnerability scanners, configuration analysis tools, network inspection, package managers and external security platforms.
 
 Broader security evidence ingestion, prioritisation by dependency impact and remediation workflows are later-phase capabilities.
 

@@ -17,6 +17,17 @@ path (operator access to K9Ops), adds persistent storage as a first-class `VOLUM
 outage, updates the graph and data-model row sets, and adds gaps G12–G14 covering external
 connectivity and storage observability.
 
+**This is a point-in-time validation, not a living specification.** Every statement below is
+judged against `DOMAIN-MODEL.md` v0.8 and `data-model.md` v1.6.0, and the gap log is only
+meaningful as a record of what those versions could not express. It is not maintained in step
+with the models and MUST NOT be read as current scope: `VISION.md` and `DATA-MODEL.md` govern.
+Two consequences are worth stating so the drift is not mistaken for a contradiction: its
+"check type" vocabulary predates the open `check_kind` registry (`DATA-MODEL.md` §3.12), and
+several gaps it records are now closed in the models — for example `CERTIFICATE` is an MVP
+resource type and SBOM snapshots are MVP evidence. The unresolved ones it names, notably a
+query-based check kind and a storage/volume type, remain genuine: they are listed in
+`DATA-MODEL.md` §16 as later-phase contracts.
+
 **Guiding principle (from `DOMAIN-MODEL.md` §17):**
 _Know what you operate. Understand how it connects. See what needs attention. Maintain it with confidence._
 

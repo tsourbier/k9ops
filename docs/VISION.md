@@ -4,7 +4,7 @@
 
 _Know what you operate. Understand how it connects. See what needs attention. Act with confidence._
 
-**Version 1.2** — consolidated from 0.4 and 0.5; explanatory depth split into [CONCEPTS.md](CONCEPTS.md).
+**Version 1.8** — External observability made honest: a telemetry source reference and a dashboard association are both references in the MVP, so nothing is queried, proxied, embedded or polled and no backend credential is held (§4.3). Dependency health presented rather than computed (`OUT-04`). `OUT-01` separated from incident management. SBOM bounded to provenance and attribution. Check kinds are registered, contract-driven and not bound to a resource type; Certificate is an MVP resource type. Explanatory depth in [CONCEPTS.md](CONCEPTS.md).
 
 ## Document authority
 
@@ -30,7 +30,7 @@ It answers: what do I operate; how is it connected; what depends on what; what i
 
 ## 2. The problem
 
-Modern systems depend on resources far beyond traditional infrastructure boundaries: servers and virtual machines, containers and clusters, databases and brokers, network and DNS, certificates and licences, third-party APIs and SaaS services, quotas, rate limits and AI token budgets.
+Systems often depend on resources far beyond traditional infrastructure boundaries: servers and virtual machines, containers and clusters, databases and brokers, network and DNS, certificates and licences, third-party APIs and SaaS services, quotas, rate limits and AI token budgets.
 
 These are administered through separate tools, or not monitored at all, so operators must combine information from many sources. Their failure modes differ in nature — hardware degradation, a full disk, an expiring certificate, an exhausted quota, a failing third party — and can threaten the same application, which may be working correctly while one of them already is not. Finding the failing resource is only part of the problem: operators must determine the impact, choose a response, execute it safely and verify the outcome.
 
@@ -44,24 +44,28 @@ Definitions are in [CONCEPTS.md](CONCEPTS.md) Part II and, normatively, in [DOMA
 
 Eight complementary capabilities, each stated in full in [CONCEPTS.md](CONCEPTS.md) Part III. Their binding commitments:
 
-| Objective | Binding commitment |
-|---|---|
-| 4.1 Inventory and topology | Extensible inventory of Resources and Relationships, manual and discovery-populated. Discovery complements inventory and never grants Herd membership or management authority by itself. An interactive topology is a primary interface, not a secondary report. |
-| 4.2 Operational checks | Independently defined, reusable, and Resource-scoped in the first release. Definition, execution and result stay distinct (`DATA-MODEL.md` §3.12); definition versioning must be specified in the data model before a feature relies on it. Custom mechanisms are bounded by explicit execution constraints and never receive privileged access implicitly. |
-| 4.3 External observability | Reference-only in the MVP: nothing is queried, proxied, embedded or polled, and an unreachable dashboard never affects health. |
-| 4.4 Notifications | A global inbox plus Herd and Resource views with per-user read state. Absent from the read-only MVP (`OUT-01`); until then conditions surface through health, Findings and Check results. |
-| 4.5 Security and lifecycle intelligence | Integrates established inspection and scanning tools rather than reimplementing them. The MVP gate below is normative. |
-| 4.6 Management and maintenance | Outside the read-only MVP; a later phase. Then: dependency- and criticality-aware, protected by permissions, policies, approvals and audit, with no autonomous production changes by default. |
-| 4.7 Self-observation | K9Ops monitors its own deployment as a system-managed Herd modelled with the same Resource model; external monitoring and recovery must remain possible when the installation itself is unavailable. |
-| 4.8 AI-assisted operations | The AI stays outside the trust boundary: K9Ops calls no AI provider, holds no credentials for one and sends it no operational data. Imported documents are untrusted input. Generating Check implementations that K9Ops executes is deferred (`OUT-09`). |
+| Objective                               | Binding commitment                                                                                                                                                                                                                                                                                                                                                                                         |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 4.1 Inventory and topology              | Extensible inventory of Resources and Relationships, manual and discovery-populated. Discovery complements inventory and never grants Herd membership or management authority by itself. An interactive topology is a primary interface, not a secondary report. The topology presents dependency context and each Resource's own health; it does not compute or propagate impact (`OUT-04`).              |
+| 4.2 Operational checks                  | Independently defined, reusable, and Resource-scoped in the first release. Definition, execution and result stay distinct (`DATA-MODEL.md` §3.12); the kind's contract is versioned, while per-instance definition history is not persisted and must be specified before a feature relies on it. Check kinds are bounded by explicit execution constraints and never receive privileged access implicitly. |
+| 4.3 External observability              | Reference-only in the MVP, for both a telemetry source reference and a dashboard association: K9Ops records where a Resource's data lives and presents the link in context, but nothing is queried, proxied, embedded or polled, no backend credential is held, and an unreachable external system never affects health.                                                                                   |
+| 4.4 Notifications                       | A global inbox plus Herd and Resource views with per-user read state, with reading distinct from acknowledgement and acknowledgement distinct from resolution. A later phase, not the read-only MVP; until then conditions surface through health, Findings and Check results. Incident management beyond this is excluded (`OUT-01`).                                                                     |
+| 4.5 Security and lifecycle intelligence | Checks and their thresholds are operator-defined; K9Ops integrates established inspection and scanning tools rather than reimplementing them and ships no security analysis engine of its own. The MVP gate below is normative.                                                                                                                                                                            |
+| 4.6 Management and maintenance          | Outside the read-only MVP; a later phase. Then: dependency- and criticality-aware, protected by permissions, policies, approvals and audit, with no autonomous production changes by default.                                                                                                                                                                                                              |
+| 4.7 Self-observation                    | K9Ops monitors its own deployment as a system-managed Herd modelled with the same Resource model; external monitoring and recovery must remain possible when the installation itself is unavailable.                                                                                                                                                                                                       |
+| 4.8 AI-assisted operations              | The AI stays outside the trust boundary: K9Ops calls no AI provider, holds no credentials for one and sends it no operational data. Imported documents are untrusted input. Generating Check implementations that K9Ops executes is deferred (`OUT-09`).                                                                                                                                                   |
 
-### The MVP gate: consume, do not inspect
+### The MVP gate: operator-defined checks, existing evidence
 
-**In the read-only MVP, K9Ops does not inspect Resources itself for security or lifecycle purposes.**
+**In the read-only MVP, K9Ops does not scan or analyse Resources for security problems itself.** It ships no vulnerability scanner and no security analysis engine. It evaluates the conditions the operator defines and relates conclusions produced by existing tools to the affected Resource.
 
-It uses the output of tools that already exist. The Software Bill of Materials is the primary mechanism: an operator associates an SBOM with a Resource, and K9Ops evaluates the components it declares against vulnerability information and produces Findings. Because an SBOM is a standard, tool-independent description of software components, any scanner or build pipeline can produce one.
+The primary mechanism is an operator-defined Check (§4.2). Whether a condition is acceptable is expressed as operator-chosen thresholds or expectations, not as a K9Ops policy: a certificate Check may pass above 30 days of remaining validity, warn between 0 and 29, and fail once expired, with the health assessment following from that result. For an application, an external API or any Resource without a standard mechanism, the operator selects a registered Check kind and configures it. A kind publishes a versioned contract: its configuration is validated against a published schema and it returns a JSON result that K9Ops normalises. Registered kinds cover HTTP endpoints, SSH observations, provider integrations and other read-only mechanisms; operators configure kinds, they do not supply code or shell commands for K9Ops to execute. A kind's reach is bounded by explicit execution constraints and permissions, and never receives privileged access implicitly.
 
-K9Ops records the SBOM's provenance and the time it was produced, so Findings are read against a known snapshot and a stale SBOM is visible as such rather than silently treated as current.
+Where a condition is better established by an existing tool, K9Ops consumes that tool's output instead. The Software Bill of Materials is one such evidence source, supported for the subset of Resources for which software composition is meaningful. Because an SBOM is a standard, tool-independent description of software components, any scanner or build pipeline can produce one; because it describes composition only, it says nothing about certificate validity, configuration drift, quota consumption or availability.
+
+The SBOM boundary follows from the no-scanner rule. K9Ops stores an operator-supplied SBOM as a snapshot, relates it to the Resource and attributes Findings to it; it does not keep an advisory database and does not match components against one in the MVP. The vulnerability conclusion — which component is affected, which advisory and which severity — arrives from an operator-supplied result or a registered integration, and K9Ops records it against the snapshot it was established from. Matching components to advisories, selecting a feed, pinning its version and scoring prioritisation are deferred (`OUT-07`, `DATA-MODEL.md` §16.2).
+
+K9Ops records an SBOM's provenance, format, producer and the time it was produced, so a Finding is read against a known snapshot and a stale SBOM is visible as such rather than silently treated as current.
 
 K9Ops may perform lightweight, read-only remote queries to establish basic Resource identity, availability, configuration and operational state. Those are inventory and health observations, not security analysis. Findings carry a severity and relate to the affected Resource (`DOMAIN-MODEL.md` §11.1).
 
@@ -135,7 +139,7 @@ The MVP should allow an administrator to:
 The MVP should progressively support:
 
 - **M-17** — Recording security and lifecycle Findings associated with Resources.
-- **M-18** — Associating SBOMs with Resources and performing initial vulnerability evaluation.
+- **M-18** — Associating an operator-supplied SBOM snapshot with a Resource, retaining its provenance, production time and normalized component inventory, and recording externally established vulnerability conclusions as Findings attributed to that snapshot. K9Ops does not itself match components against an advisory database in the MVP.
 - **M-19** — Using reusable prompt templates to draft an inventory of Herds, Resources and Relationships with an external or local AI assistant, and importing the resulting document after validation and review.
 - **M-20** — Monitoring the infrastructure running K9Ops itself.
 
@@ -159,6 +163,12 @@ The MVP does not require:
 
 The model must not prevent adding Resource types or Check mechanisms in later phases; deliberate maintenance operations require a later specification and phase.
 
+`OUT-01` reads as one item but excludes two different things, and only one of them is a non-goal. Incident management — escalation policies, on-call rotations, paging and delivery guarantees, SLA tracking, third-party incident platforms — is out of scope permanently (§9). The notification inbox committed to in objective 4.4 is deferred work, not a non-goal: `OUT-01` records only that the MVP does not require it, and the read-only constraint says nothing about it either way. Deferring it is affordable precisely because health, Findings and Check results already carry the information; an inbox changes how attention is routed, not what K9Ops knows.
+
+`OUT-04` draws the same kind of line, between presenting and computing. The MVP presents dependency context: the topology shows Relationships, and each Resource in it carries its own health, so an operator can see that a dependency is degraded and draw the conclusion themselves. The MVP does not compute that conclusion. No Resource's health incorporates the health of another, and no health aggregation reads `resource_relationships`; a dependency reaches an Environment or a Herd only when it is itself a member, and only through its own membership (`DATA-MODEL.md` §6.3). Where the usability of a dependency by a specific consumer matters, the MVP answers it by observing the consumer — a Check exercising the call or the query — rather than by inferring it from the dependency's state. "Advanced" in `OUT-04` therefore marks a capability that does not exist yet rather than a tier of one that does: computed impact analysis of any depth is absent from the MVP, and the deferred work is analysis, not visibility.
+
+External observability is the third boundary of the same kind. In the MVP both a dashboard association and a telemetry source reference are references: K9Ops records where a Resource's data lives and presents the link in context, but it holds no backend credential and issues no backend query, so an unreachable external system cannot change any assessment. This is a narrowing rather than a non-goal — objective 4.3 keeps its commitment to contextual access, and whether K9Ops should ever query an observability backend remains open (`DATA-MODEL.md` §15). The read-only queries permitted above are those K9Ops performs itself against managed infrastructure, or those an operator authorises through a registered Check; neither requires an Observability Source to become a client.
+
 ### 7.6 MVP success criteria
 
 - **SC-01** — An operator can represent an application and its heterogeneous infrastructure within a Herd.
@@ -170,6 +180,8 @@ The model must not prevent adding Resource types or Check mechanisms in later ph
 - **SC-07** — Resource and Herd assessments reflect available operational context.
 - **SC-08** — An operator can navigate from a Herd to the Resources and dependencies that affect it.
 - **SC-09** — The platform remains usable without any AI provider or specialised external observability platform.
+
+**SC-07** is falsifiable in the MVP through one concrete test: every Environment and Herd assessment must be explainable by naming the memberships that produced it, their criticality and their individual states, and must distinguish a degraded member from an unassessed one. "Operational context" does not mean traversed dependencies here — computed impact is `OUT-04` — but an operator must always be able to answer "why is this Herd `Degraded`?" from membership data alone, without inspecting a dependency graph.
 
 ## 8. Long-term direction
 
@@ -196,6 +208,7 @@ It is not:
 - A replacement for Prometheus or other metrics and time-series platforms.
 - A replacement for Grafana or other dashboard and visualisation platforms.
 - A replacement for OpenSearch or other log storage and analysis platforms.
+- A replacement for incident-management and on-call platforms: it does not own paging, escalation, rotation or SLA obligations.
 - A configuration-management system competing with Ansible.
 - A vulnerability scanning engine replacing specialised security tools.
 - A proprietary backup engine.
