@@ -1,0 +1,24 @@
+apiVersion: v2
+name: k9ops-eval
+description: |
+  Evaluation-only K9Ops bundle. Creates throwaway PostgreSQL and an ephemeral
+  OpenBao dev server beside the application. Never use this chart in production.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+annotations:
+  k9ops.io/profile: evaluation
+  k9ops.io/production: "false"
+dependencies:
+  - name: k9ops
+    version: 0.1.0
+    repository: file://../k9ops
+    condition: k9ops.enabled
+  - name: postgresql
+    version: 0.1.0
+    repository: file://./postgresql
+    condition: postgresql.enabled
+  - name: openbao
+    version: 0.30.8
+    repository: https://openbao.github.io/openbao-helm
+    condition: openbao.enabled

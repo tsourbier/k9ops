@@ -5,9 +5,12 @@ Sync Impact Report
 ==================
 Baseline reset: 3.0.0 -> 1.0.0
 Rationale: The project owner selected 1.0.0 as the first constitution baseline before implementation. Earlier version labels identify pre-baseline drafts; this reset changes no substantive rules. Future amendments follow the semantic versioning rules below.
+
+Amendment 2.0.0: 1.0.0 -> 2.0.0
+Rationale: Constitution II now explicitly permits documented public authentication entry points required to establish or recover a session, and an explicitly enabled, loopback-bound development exception to the `Secure` session-cookie rule. These narrow the scope of two endpoint/cookie MUSTs; every other endpoint and production session remains protected. The amendment is recorded as MAJOR because it adds exceptions to MUSTs.
 -->
 
-**Version:** 1.0.0 | **Status:** Active Baseline
+**Version:** 2.0.0 | **Status:** Active Baseline
 **Project:** K9Ops — Infrastructure Guardian
 **Tagline:** Operations under control. Observe. Protect. Maintain.
 **License:** Apache License 2.0
@@ -45,9 +48,12 @@ The key words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** ar
 ### II. Security Before Convenience (NON-NEGOTIABLE)
 
 - Security controls MUST be designed into specifications from the start, never retrofitted.
-- Every externally reachable endpoint MUST require authentication and backend-enforced authorization, except explicitly documented public health/liveness endpoints exposing no sensitive data.
+- Every externally reachable endpoint MUST require authentication and backend-enforced authorization, except:
+  - explicitly documented public health/liveness endpoints exposing no sensitive data; and
+  - explicitly documented public authentication entry points required to establish or recover a session (sign-in, CSRF-token bootstrap, password-reset initiation) and the restricted-session steps required to complete or recover a session (MFA challenge, MFA enrollment verification, password-change verification for an existing session), which MUST expose no protected data, MUST be rate-limited where applicable, MUST avoid account enumeration, and MUST be enumerated in the feature specification. Restricted-session steps MUST require the limited session issued by sign-in.
+- Authentication entry points are not authorization bypasses. Every other endpoint remains protected.
 - Fail-closed behavior, least privilege, and secure defaults MUST apply everywhere.
-- Passwords MUST be hashed using **Argon2id**. Session cookies MUST enforce `HttpOnly`, `Secure`, `SameSite=Strict` (or `Lax` where OIDC redirects require it), expiration, and revocation.
+- Passwords MUST be hashed using **Argon2id**. Production session cookies MUST enforce `HttpOnly`, `Secure`, `SameSite=Strict` (or `Lax` where OIDC redirects require it), expiration, and revocation. An explicitly enabled, loopback-bound development profile MAY omit `Secure`; it MUST NOT be used in production.
 - Privileged roles (`ADMIN`, `OPERATOR`) MUST support Multi-Factor Authentication (MFA) and SHOULD enforce it by default.
 - Secrets MUST NEVER be stored in plaintext in the application database, source repository, container images, logs, error responses, or audit records.
 - A concise threat model MUST be authored in `docs/security/` before implementing any new trust boundary, privileged remote executor, or external secrets/identity integration.
@@ -159,4 +165,4 @@ Every pull request and release build MUST execute automated CI checks and fail c
 
 K9Ops MUST favour the simplest architecture that satisfies its security, reliability and functional requirements. Operational complexity introduced by a feature MUST be justified by measurable value. The project MUST remain installable, maintainable and recoverable by a single technically proficient operator. Optional integrations MUST NOT become mandatory dependencies for the core platform.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-10
+**Version**: 2.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-10

@@ -1,0 +1,11 @@
+# Loopback-only development profile. Insecure cookies are permitted only here,
+# and only because server.address is a loopback address.
+server:
+  address: 127.0.0.1
+
+k9ops:
+  security:
+    cookie-secure: false
+    allow-insecure-cookies: true
+  secrets:
+    provider: local

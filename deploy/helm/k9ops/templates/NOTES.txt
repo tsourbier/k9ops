@@ -1,0 +1,14 @@
+K9Ops has been installed.
+
+The application does not create an administrator automatically. Run the
+interactive installer once, from a terminal with database and secrets access:
+
+  kubectl run -it --rm k9ops-install \
+    --namespace {{ .Release.Namespace }} \
+    --image {{ .Values.image.repository }}:{{ .Values.image.tag }} \
+    --restart=Never \
+    --env-from configmap/k9ops-config \
+    --overrides='{"spec":{"containers":[{"name":"k9ops-install","stdin":true,"tty":true,"command":["java","-jar","/app/k9ops.jar","cli","install"],"envFrom":[{"configMapRef":{"name":"k9ops-config"}},{"secretRef":{"name":"{{ .Values.existingSecrets.database }}"}},{"secretRef":{"name":"{{ .Values.existingSecrets.openbao }}"}}]}]}}'
+
+Then open the Service (or Ingress when enabled) and sign in with the password
+you entered. Confirm the session cookie is Secure and the edge sends HSTS.

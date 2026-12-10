@@ -1,0 +1,82 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f7f7f8;
+  --surface: #ffffff;
+  --text: #1c1c1f;
+  --muted: #5c5c66;
+  --accent: #1f5eff;
+  --danger: #b42318;
+  --warning-bg: #fff4d6;
+  --warning-text: #5c3d00;
+  --border: #d9d9e0;
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141417;
+    --surface: #1e1e23;
+    --text: #f2f2f5;
+    --muted: #a7a7b3;
+    --border: #34343c;
+    --warning-bg: #3b2f10;
+    --warning-text: #ffe9a8;
+  }
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+main { max-width: 980px; margin: 0 auto; padding: 1.5rem; }
+
+h1 { font-size: 1.5rem; }
+h2 { font-size: 1.15rem; }
+
+form { display: grid; gap: 0.9rem; max-width: 420px; }
+
+label { display: grid; gap: 0.3rem; font-weight: 600; font-size: 0.9rem; }
+
+input, select, button, textarea {
+  font: inherit;
+  padding: 0.55rem 0.65rem;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+button {
+  cursor: pointer;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+  font-weight: 600;
+}
+
+button.secondary {
+  background: transparent;
+  color: var(--text);
+  border-color: var(--border);
+}
+
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+table { width: 100%; border-collapse: collapse; background: var(--surface); }
+th, td { text-align: left; padding: 0.55rem; border-bottom: 1px solid var(--border); }
+th { font-size: 0.8rem; text-transform: uppercase; color: var(--muted); }
+
+.error { color: var(--danger); font-weight: 600; }
+.muted { color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; }
+.banner { background: var(--warning-bg); color: var(--warning-text); padding: 0.75rem 1.25rem; font-weight: 600; }
+.row { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+.stack { display: grid; gap: 1rem; }
+.secret { font-family: ui-monospace, monospace; word-break: break-all; background: var(--bg); padding: 0.6rem; border-radius: 6px; }

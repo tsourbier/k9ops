@@ -21,3 +21,16 @@
 
 # Ignore private docs
 /docs/private/*
+
+# K9Ops build outputs and local secrets
+backend/target/
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/playwright-report/
+.k9ops-secrets/
+deploy/compose/secrets/
+deploy/compose/.env
+*.enc
+
+deploy/helm/k9ops-eval/charts/

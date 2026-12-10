@@ -1,0 +1,8 @@
+apiVersion: v2
+name: postgresql
+description: Throwaway PostgreSQL for the K9Ops evaluation bundle (not production)
+type: application
+version: 0.1.0
+appVersion: "16"
+annotations:
+  k9ops.io/profile: evaluation

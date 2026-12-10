@@ -1,0 +1,9 @@
+apiVersion: v2
+name: k9ops
+description: K9Ops identity foundation (installation, authentication, users, policy, audit)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/k9ops/k9ops
+sources:
+  - https://github.com/k9ops/k9ops

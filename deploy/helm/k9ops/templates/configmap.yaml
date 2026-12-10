@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: k9ops-config
+  labels:
+    {{- include "k9ops.labels" . | nindent 4 }}
+data:
+  K9OPS_BIND_ADDRESS: {{ .Values.config.bindAddress | quote }}
+  K9OPS_SECRETS_PROVIDER: {{ .Values.config.secretsProvider | quote }}
+  K9OPS_OPENBAO_MOUNT: {{ .Values.config.openbaoMount | quote }}
+  K9OPS_DB_URL: {{ .Values.config.databaseUrl | quote }}
+  K9OPS_TRUSTED_PROXIES: {{ .Values.config.trustedProxies | quote }}
+  SPRING_PROFILES_ACTIVE: "prod"

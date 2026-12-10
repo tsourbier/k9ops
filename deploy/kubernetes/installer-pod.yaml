@@ -1,0 +1,51 @@
+# One-off interactive installer. Apply, attach, complete the prompts, delete.
+# Never expose this Pod through a Service or Ingress.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: k9ops-install
+  namespace: k9ops
+  labels:
+    app.kubernetes.io/name: k9ops
+    app.kubernetes.io/component: installer
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+  containers:
+    - name: k9ops-install
+      image: k9ops:0.1.0
+      command: ["java", "-jar", "/app/k9ops.jar", "cli", "install"]
+      stdin: true
+      tty: true
+      envFrom:
+        - configMapRef:
+            name: k9ops-config
+        - secretRef:
+            name: k9ops-db
+        - secretRef:
+            name: k9ops-openbao
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
+      volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+  volumes:
+    - name: tmp
+      emptyDir:
+        medium: Memory
+        sizeLimit: 32Mi

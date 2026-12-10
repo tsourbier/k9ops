@@ -1,0 +1,12 @@
+dependencies:
+- name: k9ops
+  repository: file://../k9ops
+  version: 0.1.0
+- name: postgresql
+  repository: file://./postgresql
+  version: 0.1.0
+- name: openbao
+  repository: https://openbao.github.io/openbao-helm
+  version: 0.30.8
+digest: sha256:5c7d3b84d47c12fd5a83f24bd34e7f7ac781994b5b67d471506f1d5acdb88578
+generated: "2026-12-10T17:08:16.00681+01:00"

@@ -1,0 +1,45 @@
+# Production-oriented Compose overlay. TLS terminates at a reverse proxy or
+# documented external edge in front of 127.0.0.1:8080. The app sends HSTS on
+# secure responses and refuses insecure cookies on a non-loopback bind.
+services:
+  openbao:
+    image: openbao/openbao:2.1.0
+    command: ["server", "-config=/openbao/config/openbao.hcl"]
+    environment:
+      BAO_ADDR: http://0.0.0.0:8200
+      BAO_LOG_LEVEL: info
+    volumes:
+      - k9ops-openbao:/openbao/data
+      - ./openbao.hcl:/openbao/config/openbao.hcl:ro
+    ports:
+      - "127.0.0.1:8200:8200"
+    cap_add:
+      - IPC_LOCK
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8200/v1/sys/health || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+
+  app:
+    environment:
+      K9OPS_SECRETS_PROVIDER: openbao
+      K9OPS_OPENBAO_ADDR: http://openbao:8200
+      K9OPS_OPENBAO_TOKEN: ${K9OPS_OPENBAO_TOKEN:?set the OpenBao token}
+      K9OPS_OPENBAO_MOUNT: ${K9OPS_OPENBAO_MOUNT:-secret}
+      K9OPS_BIND_ADDRESS: 0.0.0.0
+    depends_on:
+      openbao:
+        condition: service_healthy
+    ports: !override
+      - "127.0.0.1:8080:8080"
+
+  cli:
+    environment:
+      K9OPS_SECRETS_PROVIDER: openbao
+      K9OPS_OPENBAO_ADDR: http://openbao:8200
+      K9OPS_OPENBAO_TOKEN: ${K9OPS_OPENBAO_TOKEN:?set the OpenBao token}
+
+volumes:
+  k9ops-openbao:

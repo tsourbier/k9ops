@@ -1,0 +1,1177 @@
+openapi: 3.1.0
+info:
+  title: K9Ops Identity API
+  version: 1.0.0
+  license:
+    name: Apache License 2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+  description: |
+    HTTP contract for the K9Ops identity foundation. Authentication uses an
+    opaque session cookie (`K9OPS_SESSION`) and a double-submit CSRF token
+    (`XSRF-TOKEN` cookie, `X-XSRF-TOKEN` header). All mutations require the
+    CSRF header. Errors use RFC 9457 problem details with a stable `code`.
+servers:
+  - url: /
+security:
+  - sessionCookie: []
+tags:
+  - name: Authentication
+    description: Sign-in, session lifecycle and multi-factor authentication.
+  - name: User administration
+    description: Administrator-only user lifecycle and role management.
+  - name: System policy
+    description: Administrator-only instance security and retention policy.
+  - name: Audit
+    description: Administrator-only, read-only audit trail.
+  - name: Health
+    description: Public liveness and readiness probes.
+
+paths:
+  /api/v1/auth/csrf:
+    get:
+      tags: [Authentication]
+      operationId: getCsrfToken
+      summary: Obtain or refresh the CSRF token
+      description: Sets a readable `XSRF-TOKEN` cookie and returns the same token. Public authentication entry point; no session is required and no protected data is exposed.
+      security: []
+      responses:
+        "200":
+          description: CSRF token issued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CsrfTokenResponse"
+
+  /api/v1/auth/login:
+    post:
+      tags: [Authentication]
+      operationId: login
+      summary: Authenticate with email and password
+      description: |
+        Public authentication entry point. Creates a server-side session and
+        rotates the session identifier. The response indicates whether the
+        session is fully active or restricted to a required next step. Unknown
+        email and wrong password share the same generic failure. No protected
+        data is exposed before authentication.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Authentication complete; session is active.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "202":
+          description: Password accepted; a further step is required.
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/auth/mfa/verify:
+    post:
+      tags: [Authentication]
+      operationId: verifyMfaChallenge
+      summary: Complete sign-in with a TOTP code
+      description: Valid only for a session in `MFA_CHALLENGE_REQUIRED`.
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MfaVerifyRequest"
+      responses:
+        "200":
+          description: MFA accepted; the session is active and the token has been rotated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /api/v1/auth/mfa/enroll/start:
+    post:
+      tags: [Authentication]
+      operationId: startMfaEnrollment
+      summary: Begin TOTP enrollment
+      description: |
+        Valid for a session in `MFA_ENROLLMENT_REQUIRED`, or for an `ACTIVE`
+        user who is enrolling voluntarily or re-enrolling after an
+        administrative reset. The secret is returned once and stored only by
+        the secrets provider.
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: Enrollment started.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MfaEnrollmentStartResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/auth/mfa/enroll/verify:
+    post:
+      tags: [Authentication]
+      operationId: verifyMfaEnrollment
+      summary: Activate TOTP enrollment with a valid code
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MfaEnrollmentVerifyRequest"
+      responses:
+        "200":
+          description: Enrollment complete; the session is active and the token has been rotated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /api/v1/auth/password:
+    post:
+      tags: [Authentication]
+      operationId: changeOwnPassword
+      summary: Change the current user's password
+      description: |
+        Re-authenticates with the current password. If the session is in
+        `PASSWORD_CHANGE_REQUIRED`, a successful change advances the session to
+        the next required state. Other sessions for the user are revoked.
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+      responses:
+        "200":
+          description: Password changed; the response reports the resulting session state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthStateResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /api/v1/auth/logout:
+    post:
+      tags: [Authentication]
+      operationId: logout
+      summary: Revoke the current session
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: Session revoked and cookie cleared.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/auth/me:
+    get:
+      tags: [Authentication]
+      operationId: getCurrentUser
+      summary: Return the current user and session state
+      responses:
+        "200":
+          description: Current identity and session context.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/v1/admin/users:
+    get:
+      tags: [User administration]
+      operationId: listUsers
+      summary: List and search users
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: query
+          in: query
+          schema:
+            type: string
+            maxLength: 255
+        - name: role
+          in: query
+          schema:
+            $ref: "#/components/schemas/UserRole"
+        - name: active
+          in: query
+          schema:
+            type: boolean
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [email, displayName, role, createdAt]
+      responses:
+        "200":
+          description: Paged users.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [User administration]
+      operationId: createUser
+      summary: Create a user with a one-time temporary password
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserCreateRequest"
+      responses:
+        "201":
+          description: User created. The temporary password is returned once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserCreateResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /api/v1/admin/users/{userId}:
+    parameters:
+      - $ref: "#/components/parameters/UserId"
+    get:
+      tags: [User administration]
+      operationId: getUser
+      summary: Get one user
+      responses:
+        "200":
+          description: User.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [User administration]
+      operationId: updateUser
+      summary: Update display name, email or role
+      description: |
+        Requires the current `version`. Changing the email address revokes the
+        user's sessions. Role changes may not remove the last active administrator.
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserUpdateRequest"
+      responses:
+        "200":
+          description: Updated user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /api/v1/admin/users/{userId}/deactivate:
+    post:
+      tags: [User administration]
+      operationId: deactivateUser
+      summary: Deactivate a user and revoke their sessions
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: User deactivated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/admin/users/{userId}/reactivate:
+    post:
+      tags: [User administration]
+      operationId: reactivateUser
+      summary: Reactivate a user
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: User reactivated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/admin/users/{userId}/password-reset:
+    post:
+      tags: [User administration]
+      operationId: resetUserPassword
+      summary: Issue a one-time temporary password
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "200":
+          description: Password reset. The temporary password is returned once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserCreateResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/admin/users/{userId}/mfa-reset:
+    post:
+      tags: [User administration]
+      operationId: resetUserMfa
+      summary: Reset a user's MFA and revoke their sessions
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+        - $ref: "#/components/parameters/CsrfToken"
+      responses:
+        "204":
+          description: MFA reset; the user must re-enroll at next sign-in.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/admin/settings:
+    get:
+      tags: [System policy]
+      operationId: getSettings
+      summary: Read the full instance policy
+      responses:
+        "200":
+          description: Current policy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      tags: [System policy]
+      operationId: updateSettings
+      summary: Update instance policy
+      description: |
+        Updates the policy fields except `singleOperatorMode`, which has its own
+        confirmation endpoint. Requires the current `version`.
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsUpdateRequest"
+      responses:
+        "200":
+          description: Updated policy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /api/v1/admin/settings/single-operator-mode:
+    post:
+      tags: [System policy]
+      operationId: setSingleOperatorMode
+      summary: Enable or disable single-operator mode
+      description: |
+        Enabling requires `confirmation` to equal `ENABLE SINGLE-OPERATOR MODE`.
+        The change is audited and the state is exposed as a warning to all
+        authenticated users.
+      parameters:
+        - $ref: "#/components/parameters/CsrfToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SingleOperatorModeRequest"
+      responses:
+        "200":
+          description: Updated policy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /api/v1/admin/audit-events:
+    get:
+      tags: [Audit]
+      operationId: listAuditEvents
+      summary: Read the append-only audit trail
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/Size"
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: actorType
+          in: query
+          schema:
+            $ref: "#/components/schemas/AuditActorType"
+        - name: actorId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: action
+          in: query
+          schema:
+            $ref: "#/components/schemas/AuditAction"
+        - name: severity
+          in: query
+          schema:
+            $ref: "#/components/schemas/AuditSeverity"
+        - name: targetType
+          in: query
+          schema:
+            type: string
+            maxLength: 64
+        - name: targetId
+          in: query
+          schema:
+            type: string
+            maxLength: 128
+        - name: outcome
+          in: query
+          schema:
+            $ref: "#/components/schemas/AuditOutcome"
+      responses:
+        "200":
+          description: Paged audit events.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuditEventPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /actuator/health/liveness:
+    get:
+      tags: [Health]
+      operationId: liveness
+      summary: Public liveness probe
+      security: []
+      responses:
+        "200":
+          description: Process is alive.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "503":
+          description: Process is not alive.
+
+  /actuator/health/readiness:
+    get:
+      tags: [Health]
+      operationId: readiness
+      summary: Public readiness probe
+      description: Checks database reachability, Flyway completion and secrets-provider reachability.
+      security: []
+      responses:
+        "200":
+          description: Ready to serve authenticated traffic.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "503":
+          description: Not ready.
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: K9OPS_SESSION
+
+  parameters:
+    CsrfToken:
+      name: X-XSRF-TOKEN
+      in: header
+      required: true
+      description: Double-submit CSRF token matching the `XSRF-TOKEN` cookie.
+      schema:
+        type: string
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    Size:
+      name: size
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    Unauthorized:
+      description: Authentication is missing, invalid, expired or revoked.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Forbidden:
+      description: Authenticated but not authorized for this action.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    NotFound:
+      description: Target not found.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Conflict:
+      description: The request conflicts with current state or a concurrent change.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    UnprocessableEntity:
+      description: Validation failed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    TooManyRequests:
+      description: Too many failed attempts; retry later.
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+
+  schemas:
+    Problem:
+      type: object
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri-reference
+        title:
+          type: string
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+        detail:
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        code:
+          type: string
+          description: Stable machine-readable error code.
+        correlationId:
+          type: string
+          maxLength: 64
+        errors:
+          type: array
+          items:
+            $ref: "#/components/schemas/ValidationError"
+
+    ValidationError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+        message:
+          type: string
+
+    CsrfTokenResponse:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        password:
+          type: string
+          minLength: 1
+          maxLength: 256
+          writeOnly: true
+
+    AuthState:
+      type: string
+      enum:
+        - ACTIVE
+        - PASSWORD_CHANGE_REQUIRED
+        - MFA_ENROLLMENT_REQUIRED
+        - MFA_CHALLENGE_REQUIRED
+
+    UserRole:
+      type: string
+      enum: [ADMIN, OPERATOR, VIEWER]
+
+    User:
+      type: object
+      required:
+        - id
+        - email
+        - displayName
+        - role
+        - active
+        - mfaEnabled
+        - mustChangePassword
+        - createdAt
+        - updatedAt
+        - version
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        displayName:
+          type: string
+        role:
+          $ref: "#/components/schemas/UserRole"
+        active:
+          type: boolean
+        mfaEnabled:
+          type: boolean
+        mustChangePassword:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          minimum: 0
+
+    SecurityWarnings:
+      type: object
+      required: [singleOperatorModeEnabled]
+      properties:
+        singleOperatorModeEnabled:
+          type: boolean
+
+    LoginResponse:
+      type: object
+      required: [state, user, securityWarnings]
+      properties:
+        state:
+          $ref: "#/components/schemas/AuthState"
+        user:
+          $ref: "#/components/schemas/User"
+        securityWarnings:
+          $ref: "#/components/schemas/SecurityWarnings"
+
+    AuthStateResponse:
+      type: object
+      required: [state, user, securityWarnings]
+      properties:
+        state:
+          $ref: "#/components/schemas/AuthState"
+        user:
+          $ref: "#/components/schemas/User"
+        securityWarnings:
+          $ref: "#/components/schemas/SecurityWarnings"
+
+    MeResponse:
+      type: object
+      required: [user, sessionState, securityWarnings]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        sessionState:
+          $ref: "#/components/schemas/AuthState"
+        sessionExpiresAt:
+          type: string
+          format: date-time
+        securityWarnings:
+          $ref: "#/components/schemas/SecurityWarnings"
+
+    MfaVerifyRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+
+    MfaEnrollmentVerifyRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: "^[0-9]{6}$"
+
+    MfaEnrollmentStartResponse:
+      type: object
+      required: [secret, otpauthUri, expiresAt]
+      properties:
+        secret:
+          type: string
+          description: Displayed once; never retrievable again.
+        otpauthUri:
+          type: string
+          format: uri
+        expiresAt:
+          type: string
+          format: date-time
+
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword, confirmPassword]
+      properties:
+        currentPassword:
+          type: string
+          writeOnly: true
+        newPassword:
+          type: string
+          minLength: 12
+          maxLength: 128
+          writeOnly: true
+        confirmPassword:
+          type: string
+          minLength: 12
+          maxLength: 128
+          writeOnly: true
+
+    UserCreateRequest:
+      type: object
+      required: [email, displayName, role]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        role:
+          $ref: "#/components/schemas/UserRole"
+
+    UserCreateResponse:
+      type: object
+      required: [user, temporaryPassword]
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        temporaryPassword:
+          type: string
+          description: Displayed once; never retrievable again.
+
+    UserUpdateRequest:
+      type: object
+      required: [version]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 120
+        role:
+          $ref: "#/components/schemas/UserRole"
+        version:
+          type: integer
+          minimum: 0
+
+    UserListResponse:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/User"
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          minimum: 0
+
+    Settings:
+      type: object
+      required:
+        - singleOperatorMode
+        - mfaRequiredForPrivilegedRoles
+        - auditRetentionDays
+        - checkRetentionDays
+        - findingStaleAfterSeconds
+        - findingRetentionDays
+        - sbomStaleAfterSeconds
+        - ephemeralResourceRetentionDays
+        - installationCompletedAt
+        - updatedAt
+        - version
+      properties:
+        singleOperatorMode:
+          type: boolean
+        mfaRequiredForPrivilegedRoles:
+          type: boolean
+        auditRetentionDays:
+          type: integer
+        checkRetentionDays:
+          type: integer
+        findingStaleAfterSeconds:
+          type: integer
+        findingRetentionDays:
+          type: integer
+        sbomStaleAfterSeconds:
+          type: integer
+        ephemeralResourceRetentionDays:
+          type: integer
+        pushReportingIntervalSeconds:
+          type: [integer, "null"]
+        installationCompletedAt:
+          type: string
+          format: date-time
+        updatedByUserId:
+          type: [string, "null"]
+          format: uuid
+        updatedAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          minimum: 0
+
+    SettingsUpdateRequest:
+      type: object
+      required: [version]
+      properties:
+        mfaRequiredForPrivilegedRoles:
+          type: boolean
+        auditRetentionDays:
+          type: integer
+          minimum: 1
+          maximum: 3650
+        checkRetentionDays:
+          type: integer
+          minimum: 1
+          maximum: 3650
+        findingStaleAfterSeconds:
+          type: integer
+          minimum: 60
+          maximum: 31536000
+        findingRetentionDays:
+          type: integer
+          minimum: 1
+          maximum: 3650
+        sbomStaleAfterSeconds:
+          type: integer
+          minimum: 60
+          maximum: 31536000
+        ephemeralResourceRetentionDays:
+          type: integer
+          minimum: 1
+          maximum: 365
+        pushReportingIntervalSeconds:
+          type: [integer, "null"]
+          minimum: 30
+        version:
+          type: integer
+          minimum: 0
+
+    SingleOperatorModeRequest:
+      type: object
+      required: [enabled, version]
+      properties:
+        enabled:
+          type: boolean
+        confirmation:
+          type: string
+          description: Must be `ENABLE SINGLE-OPERATOR MODE` when enabling.
+        version:
+          type: integer
+          minimum: 0
+          description: Current policy version for optimistic locking.
+
+    AuditActorType:
+      type: string
+      enum: [USER, SERVICE, SYSTEM, UNAUTHENTICATED]
+
+    AuditOutcome:
+      type: string
+      enum: [SUCCESS, DENIED, FAILURE]
+
+    AuditSeverity:
+      type: string
+      enum: [INFO, WARNING, HIGH, CRITICAL]
+
+    AuditAction:
+      type: string
+      enum:
+        - INSTALL_COMPLETED
+        - INSTALL_REFUSED
+        - AUTH_LOGIN
+        - AUTH_FAILED
+        - AUTHZ_DENIED
+        - SESSION_REVOKED
+        - USER_CREATED
+        - USER_UPDATED
+        - USER_ROLE_CHANGED
+        - USER_DEACTIVATED
+        - USER_REACTIVATED
+        - USER_PASSWORD_RESET
+        - USER_PASSWORD_CHANGED
+        - USER_MFA_RESET
+        - USER_UNLOCKED
+        - MFA_ENROLLED
+        - POLICY_CHANGED
+        - SECRET_ACCESSED
+        - AUDIT_RETENTION_PURGED
+        - FINDINGS_RETENTION_PURGED
+        - OP_REQUESTED
+        - OP_APPROVED
+        - OP_SELF_APPROVED
+        - OP_REJECTED
+        - OP_CANCELLED
+        - OP_EXECUTED
+        - OP_ROLLBACK_STARTED
+        - OP_ROLLBACK_FAILED
+        - OP_SUCCEEDED
+        - OP_FAILED
+        - OP_ROLLED_BACK
+
+    AuditEvent:
+      type: object
+      required:
+        - id
+        - occurredAt
+        - correlationId
+        - actorType
+        - action
+        - severity
+        - outcome
+        - singleOperatorOverride
+        - details
+      properties:
+        id:
+          type: string
+          format: uuid
+        occurredAt:
+          type: string
+          format: date-time
+        correlationId:
+          type: string
+        actorType:
+          $ref: "#/components/schemas/AuditActorType"
+        actorUserId:
+          type: [string, "null"]
+          format: uuid
+        actorServiceId:
+          type: [string, "null"]
+          format: uuid
+        action:
+          $ref: "#/components/schemas/AuditAction"
+        severity:
+          $ref: "#/components/schemas/AuditSeverity"
+        targetType:
+          type: [string, "null"]
+        targetId:
+          type: [string, "null"]
+        herdId:
+          type: [string, "null"]
+          format: uuid
+        herdEnvironmentId:
+          type: [string, "null"]
+          format: uuid
+        maintenanceOperationId:
+          type: [string, "null"]
+          format: uuid
+        outcome:
+          $ref: "#/components/schemas/AuditOutcome"
+        singleOperatorOverride:
+          type: boolean
+        details:
+          type: object
+          additionalProperties: true
+
+    AuditEventPage:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditEvent"
+        page:
+          type: integer
+          minimum: 0
+        size:
+          type: integer
+          minimum: 1
+        total:
+          type: integer
+          minimum: 0

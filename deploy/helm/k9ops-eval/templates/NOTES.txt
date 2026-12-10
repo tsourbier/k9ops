@@ -1,0 +1,25 @@
+K9Ops evaluation bundle installed.
+
+This installation is NOT production-ready:
+  - PostgreSQL has no backup, HA or tuning.
+  - OpenBao runs in dev mode and loses all data on restart.
+  - TLS uses a self-signed certificate generated inside the Pod.
+
+Port-forward the TLS edge and open it in a browser:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Values.k9ops.fullnameOverride }} 8443:80
+  open https://localhost:8443
+
+Accept the self-signed certificate warning. Then create the first administrator
+with the one-off installer Pod; use the ConfigMap and Secrets created by this
+chart:
+
+  kubectl -n {{ .Release.Namespace }} run -it --rm k9ops-install \
+    --image {{ .Values.k9ops.image.repository }}:{{ .Values.k9ops.image.tag }} \
+    --restart=Never \
+    --overrides='{"spec":{"containers":[{"name":"k9ops-install","stdin":true,"tty":true,"command":["java","-jar","/app/k9ops.jar","cli","install"],"envFrom":[{"configMapRef":{"name":"k9ops-config"}},{"secretRef":{"name":"k9ops-db"}},{"secretRef":{"name":"k9ops-openbao"}}]}]}}'
+
+Remove everything, including the data volumes, with:
+
+  helm uninstall {{ .Release.Name }} -n {{ .Release.Namespace }}
+  kubectl -n {{ .Release.Namespace }} delete pvc -l app.kubernetes.io/instance={{ .Release.Name }}

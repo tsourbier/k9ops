@@ -1,0 +1,83 @@
+spring:
+  application:
+    name: k9ops
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
+  datasource:
+    url: ${K9OPS_DB_URL:jdbc:postgresql://localhost:5432/k9ops}
+    username: ${K9OPS_DB_USER:k9ops}
+    password: ${K9OPS_DB_PASSWORD:k9ops}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 1
+      connection-timeout: 5000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  address: ${K9OPS_BIND_ADDRESS:0.0.0.0}
+  port: ${K9OPS_PORT:8080}
+  error:
+    include-message: never
+    include-stacktrace: never
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        secure: true
+        same-site: strict
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+      group:
+        liveness:
+          include: livenessState,ping
+        readiness:
+          include: readinessState,db,flyway,secretsProvider
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    enabled: false
+
+k9ops:
+  security:
+    cookie-name: K9OPS_SESSION
+    cookie-secure: true
+    allow-insecure-cookies: false
+    session-idle-minutes: 30
+    session-absolute-hours: 12
+    restricted-session-minutes: 5
+    trusted-proxies: ${K9OPS_TRUSTED_PROXIES:}
+  installation:
+    advisory-lock-key: 907001
+  secrets:
+    provider: ${K9OPS_SECRETS_PROVIDER:local}
+    openbao:
+      address: ${K9OPS_OPENBAO_ADDR:}
+      token: ${K9OPS_OPENBAO_TOKEN:}
+      mount: ${K9OPS_OPENBAO_MOUNT:secret}
+    local:
+      key-file: ${K9OPS_LOCAL_SECRET_KEY_FILE:}
+      directory: ${K9OPS_LOCAL_SECRET_DIR:./.k9ops-secrets}
+  audit:
+    retention-days: 365
+
+logging:
+  level:
+    root: INFO
+    io.k9ops: INFO

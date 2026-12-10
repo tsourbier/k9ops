@@ -1,0 +1,15 @@
+.git
+.github
+.idea
+.vscode
+**/target
+**/node_modules
+**/dist
+**/coverage
+**/playwright-report
+.env
+**/.env
+deploy/compose/secrets
+**/.k9ops-secrets
+*.log
+.DS_Store

@@ -1,0 +1,123 @@
+# Evaluation-only defaults. Do not use this chart for production.
+#
+# OpenBao runs in dev mode: it is unsealed, has no persistence, and loses all
+# data on restart. The root token must be supplied at install time and must
+# match `openbao.server.dev.devRootToken`.
+k9opsEval:
+  openbaoToken: ""
+
+k9ops:
+  enabled: true
+  fullnameOverride: k9ops-eval
+  image:
+    repository: k9ops
+    tag: "0.1.0"
+    pullPolicy: IfNotPresent
+  config:
+    databaseUrl: jdbc:postgresql://k9ops-postgresql:5432/k9ops
+    secretsProvider: openbao
+    openbaoMount: secret
+    trustedProxies: 127.0.0.1
+  existingSecrets:
+    database: k9ops-db
+    openbao: k9ops-openbao
+  service:
+    # The TLS sidecar terminates HTTPS; the Service exposes that port.
+    targetPort: 8443
+  ingress:
+    enabled: false
+  resources:
+    requests:
+      cpu: 250m
+      memory: 384Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+  extraInitContainers:
+    - name: tls-cert
+      image: alpine/openssl:3.3.1
+      command:
+        - /bin/sh
+        - -c
+        - |
+          openssl req -x509 -nodes -newkey rsa:2048 -days 2 \
+            -keyout /tls/tls.key -out /tls/tls.crt \
+            -subj "/CN=localhost" \
+            -addext "subjectAltName=DNS:localhost,DNS:k9ops-eval,IP:127.0.0.1" \
+          && chmod 644 /tls/tls.key /tls/tls.crt
+      volumeMounts:
+        - name: tls
+          mountPath: /tls
+  extraContainers:
+    - name: tls
+      image: nginxinc/nginx-unprivileged:1.27-alpine
+      ports:
+        - name: https
+          containerPort: 8443
+      volumeMounts:
+        - name: tls
+          mountPath: /tls
+          readOnly: true
+        - name: nginx-config
+          mountPath: /etc/nginx/conf.d
+          readOnly: true
+      readinessProbe:
+        tcpSocket:
+          port: https
+        initialDelaySeconds: 5
+        periodSeconds: 10
+      resources:
+        requests:
+          cpu: 25m
+          memory: 32Mi
+        limits:
+          cpu: 200m
+          memory: 128Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+  extraVolumes:
+    - name: tls
+      emptyDir: {}
+    - name: nginx-config
+      configMap:
+        name: k9ops-eval-nginx
+
+postgresql:
+  enabled: true
+  storage: 8Gi
+  image: postgres:16-alpine
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 768Mi
+
+openbao:
+  enabled: true
+  # Fixed name so the application Secret and service URL are stable.
+  fullnameOverride: k9ops-openbao
+  global:
+    enabled: true
+  injector:
+    enabled: false
+  ui:
+    enabled: false
+  csi:
+    enabled: false
+  server:
+    enabled: true
+    dev:
+      enabled: true
+      # Required; pass the same value as k9opsEval.openbaoToken.
+      devRootToken: ""
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
