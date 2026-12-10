@@ -21,19 +21,19 @@ K9Ops must nevertheless provide ready-made support for common resource types, ch
 
 K9Ops complements specialised observability tools rather than replacing them. Its purpose is to provide a coherent operational view of the components belonging to each Herd, their relationships, their status and the issues requiring attention.
 
-K9Ops is not intended to become a replacement for metrics, logging, tracing or dashboard platforms. It integrates with these systems and correlates their information with its own resource model.
+K9Ops is not intended to become a replacement for metrics, logging, tracing or dashboard platforms. In the MVP, operators link these systems to K9Ops context without querying or correlating their telemetry.
 
 This is a conceptual model, not a database schema or implementation specification.
 
 The MVP is read-only with respect to managed infrastructure. State-changing maintenance, user-defined resource and relationship type definitions, advanced discovery and backup orchestration are later-phase capabilities. The concepts below describe the longer-term domain unless explicitly marked as MVP scope.
 
-AI assistance is an optional supporting capability. It may help operators create checks and understand operational information, but must not become a dependency of the deterministic monitoring and health-assessment engine.
+AI assistance is optional and stays outside K9Ops's trust boundary: the operator uses their own assistant, and K9Ops does not call an AI provider, hold its credentials or send it operational data for assistance. It must not become a dependency of the deterministic monitoring and health-assessment engine.
 
 ## 2. Fundamental principles
 
 The K9Ops domain model is built around the following principles:
 
-1. **Graph-based:** operational systems are represented as a graph of resources and typed relationships, not as a rigid hierarchy.
+1. **Graph-based:** operational systems are represented through Resources, typed Relationships and Herd memberships, not as a rigid hierarchy.
 2. **Technology-independent:** different technologies and operational domains share a common conceptual foundation without losing their native characteristics.
 3. **Open-ended resources:** any identifiable entity with operational relevance to a Herd can be represented, regardless of whether it is physical, virtual, software-based, external, abstract or service-related.
 4. **Extensible:** users can progressively define their own resource types, relationships and check mechanisms.
@@ -51,7 +51,7 @@ The K9Ops domain model is built around the following principles:
 
 ### 3.1 Definition
 
-A Herd is a logical operational scope grouping resources and their relationships around a meaningful operational context.
+A Herd is a logical operational scope grouping Resources, their Relationships and, optionally, other Herds around a meaningful operational context.
 
 A Herd may represent:
 
@@ -64,6 +64,8 @@ A Herd may represent:
 A Herd provides a context for understanding dependencies, assessing health, identifying risks, receiving notifications and managing resources.
 
 A Herd is not simply a collection of resources. It provides the operational context in which those resources are understood and monitored.
+
+A Herd may be a member of another Herd without losing its own identity or becoming owned by the containing Herd. It remains a Herd rather than a duplicate Resource. An operator selects either the member Herd's overall health or the health of one of its Environments for that membership. Herd memberships may form cycles, including mutual dependencies.
 
 A Herd should help operators understand all the relevant conditions that could affect its operation, regardless of the nature or location of the underlying resources.
 
@@ -131,13 +133,13 @@ A Herd (and each of its Environments) provides a context for:
 - Security and maintenance visibility.
 - Monitoring of relevant limits, quotas and service conditions.
 - Notifications and operational follow-up.
-- Access to relevant external observability dashboards.
+- Access to relevant external observability dashboards and telemetry pages.
 - Operational views and reporting.
 - Controlled maintenance operations and cross-environment change promotion.
 
 Herd and Environment health must reflect the operational context, including the impact of dependencies and configured checks, rather than simply aggregating raw component states.
 
-In the read-only MVP, health is rolled up from active resource memberships; a dependency therefore influences a Herd only through its own membership, and dependency-aware health is a later-phase capability (`OUT-04`).
+In the read-only MVP, health is rolled up from active Resource and Herd memberships. A member Herd contributes its selected overall or Environment health according to the containing membership's criticality. Cycles must be evaluated deterministically without unbounded recursion; a cycle without independent Resource evidence is `Unknown`. Explanations must identify contributing memberships and terminate even in a cycle. Resource dependency Relationship traversal and broader impact analysis remain later-phase capabilities (`OUT-04`); the roll-up rules are in `DATA-MODEL.md` §6.3.
 
 Archived and `UNREACHABLE_LOCAL` Environments do not contribute to Herd health. All other active Environments, including testing, staging, production and custom Environments, contribute.
 
@@ -155,25 +157,25 @@ A resource does not need to be actively monitored to belong to a Herd or appear 
 
 ### 3.5 Criticality and role within a Herd
 
-Membership of a resource in a Herd is not a neutral fact. The same resource can matter a great deal in one Environment and hardly at all in another, and it can participate in a Herd in different ways. Each membership therefore carries two descriptive assessments.
+Membership of a Resource or another Herd in a Herd is not a neutral fact. The same member can matter a great deal in one Environment and hardly at all in another, and it can participate in a Herd in different ways. Each membership therefore carries two descriptive assessments.
 
-**Criticality** expresses how much the operational condition of a resource matters to the Herd, within the scope of that membership:
+**Criticality** expresses how much the operational condition of a Resource or member Herd matters to the containing Herd, within the scope of that membership:
 
-- **Critical:** failure or degradation of this resource directly threatens the Herd's operation.
+- **Critical:** failure or degradation of this member directly threatens the Herd's operation.
 - **Important:** failure or degradation degrades the Herd's operation without making it unusable.
-- **Optional:** failure or degradation is acceptable for the Herd's operation.
+- **Optional:** the member is not essential to the Herd's operation.
 
-Criticality is an operator assessment about operational relevance, not an intrinsic property of a resource and not a health state. The same resource may be `Critical` in `production` and `Optional` in `testing`; the assessment belongs to the membership, not to the resource.
+Criticality is an operator assessment about operational relevance, not an intrinsic property of a member and not a health state. The same Resource or Herd may be `Critical` in `production` and `Optional` in `testing`; the assessment belongs to the membership, not to the member.
 
-Criticality does not change a resource's own health. It determines how that health contributes to Environment and Herd assessments, and how prominently the condition is explained to the operator.
+Criticality does not change a member's own health. It determines how that health contributes to Environment and Herd assessments, and how prominently the condition is explained to the operator. An `Optional` member that is degraded or critical can still make an Environment `Degraded`; it cannot make it `Critical` (`DATA-MODEL.md` §6.3).
 
-An unclassified resource must not be silently discounted. Where no assessment has been made, a membership is treated as `Critical` until an operator states otherwise.
+An unclassified member must not be silently discounted. Where no assessment has been made, a membership is treated as `Critical` until an operator states otherwise.
 
-**Role within the Herd** describes the nature of the resource's participation, independently of its criticality:
+**Role within the Herd** describes the nature of the member's participation, independently of its criticality:
 
-- **Primary:** the resource is part of the Herd's own delivered capability.
-- **Dependency:** the resource is relied upon by the Herd but delivered elsewhere.
-- **Shared infrastructure:** the resource serves this Herd and others without belonging to any single one.
+- **Primary:** the member is part of the Herd's own delivered capability.
+- **Dependency:** the member is relied upon by the Herd but delivered elsewhere.
+- **Shared infrastructure:** the member serves this Herd and others without belonging to any single one.
 
 Role and criticality are orthogonal: a shared database can be a `Shared infrastructure` membership that is nonetheless `Critical` to the Herd that depends on it. Role does not imply ownership, and neither role nor criticality grants management authority (§6).
 
@@ -387,7 +389,7 @@ A Relationship describes a meaningful connection between two resources.
 
 Relationships are first-class domain concepts, not merely visual links.
 
-The operational model is a graph, allowing:
+Resource Relationships and Herd memberships together form an operational graph, allowing:
 
 - One-to-many and many-to-many relationships.
 - Shared resources.
@@ -588,7 +590,7 @@ Observations are not necessarily raw telemetry records.
 
 K9Ops may retain selected facts, normalised results, event information and references to external data. High-volume metrics, logs and traces remain the responsibility of specialised observability systems.
 
-For example, a CPU measurement may be available through Prometheus without K9Ops storing the underlying time series. K9Ops may nevertheless use a Prometheus query result to assess a resource or generate a notification.
+For example, a CPU measurement may be available through Prometheus without K9Ops storing the underlying time series. Whether K9Ops should ever query an external telemetry backend remains open; in the MVP it stores references only (§10.2).
 
 Similarly, K9Ops may retrieve the remaining token quota from an AI provider without becoming the system that records every individual token transaction.
 
@@ -610,7 +612,7 @@ Examples include:
 - Database connectivity.
 - Application response correctness.
 - External API authentication and response.
-- A Prometheus query evaluating resource consumption.
+- A Prometheus query evaluating resource consumption, if backend querying is introduced after the MVP.
 - Certificate expiration within a defined period.
 - Domain or software licence expiration.
 - Remaining API quota below a defined threshold.
@@ -790,7 +792,7 @@ The initial implementation may use a small number of execution locations without
 
 ### 8.7 Health assessments
 
-Health is an assessment, not an intrinsic property of a resource's identity. For a Resource it is derived from observations, check results and applicable policies; for an Environment or Herd it is derived from the operational context carried by membership (§3.5). Dependencies contribute to it only through their own membership: in the read-only MVP no Relationship is traversed by any health assessment (§3.4).
+Health is an assessment, not an intrinsic property of a resource's identity. For a Resource it is derived from observations, check results and applicable policies; for an Environment or Herd it is derived from Resource and Herd memberships (§3.5). In the read-only MVP no Resource Relationship is traversed by a health assessment; member Herd health propagates through membership (§3.4).
 
 Initial operational health states:
 
@@ -800,13 +802,13 @@ Initial operational health states:
 - **Unreachable:** a resource expected to be reachable cannot be reached.
 - **Unknown:** insufficient or unavailable information, including an Environment configured as unreachable by design.
 
-Unexpected `Unreachable` resource health is distinct from `Unknown` but contributes as `Unknown` to Environment and Herd health roll-ups. Criticality (§3.5) determines the effect of that uncertainty: a `Critical` membership that is `Unreachable` or `Unknown` degrades its Environment, and uncertainty never rolls up as `Healthy`.
+Unexpected `Unreachable` resource health is distinct from `Unknown` but contributes as `Unknown` to Environment and Herd health roll-ups. Criticality (§3.5) determines the effect of that uncertainty: a `Critical` membership that is `Unreachable` or `Unknown` degrades its Environment, except that an ungrounded membership cycle remains `Unknown` (§3.4). Uncertainty never rolls up as `Healthy`.
 
 A resource in an `UNREACHABLE_LOCAL` Environment is not unexpectedly unreachable; active probes are skipped and its health remains `Unknown`.
 
 Health assessments must explain their underlying reasons.
 
-**Reachability is reported beside health, never folded into it.** Resource health may be `Unreachable`, because for a single resource the failure to answer is itself the observed condition. Environment and Herd health have no `Unreachable` state: an aggregate cannot be "unreachable", only more or less well understood. When a member is unreachable and nothing else determines the outcome, the aggregate is `Unknown`. Consequently no Environment or Herd is ever reported as `Unreachable`, and an operator reading an aggregate always sees reachability as a separate, per-resource fact rather than as a status of the whole.
+**Reachability is reported beside aggregate health.** Resource health may be `Unreachable`, because for a single resource the failure to answer is itself the observed condition. Environment and Herd health have no `Unreachable` state: an aggregate cannot be "unreachable", only more or less well understood. An unreachable member contributes uncertainty, whose effect depends on its membership criticality; in particular, a `Critical` membership makes its Environment `Degraded` rather than `Unknown` when no more severe condition applies, except in an ungrounded membership cycle (§3.4, `DATA-MODEL.md` §6.3). The operator can still see the member's reachability separately.
 
 A resource with no configured checks is not automatically unhealthy. Its health may remain unknown or be assessed using other available information and applicable policies.
 
@@ -818,7 +820,7 @@ For example, an external API may be operational while an application cannot auth
 
 A provider may also be available while the application cannot use it because its quota has been exhausted. These are different operational conditions and should be represented separately. That distinction is also why no assessment derives one from the other: a dependency's condition is reported beside its consumers rather than folded into them, and the evidence that a specific consumer can use it comes from an observation of that consumer — a Check — not from the dependency's state.
 
-Herd and Environment health must take into account their operational context, relevant resources, dependencies and configured Herd-level checks. They must not be calculated solely by aggregating every component's status without considering relevance and impact. In the read-only MVP, that relevance is expressed by the criticality carried by each resource membership (§3.5); role describes the nature of the participation and does not affect the assessment.
+Herd and Environment health must take into account their operational context, relevant resources, dependencies and configured Herd-level checks. They must not be calculated solely by aggregating every component's status without considering relevance and impact. In the read-only MVP, that relevance is expressed by the criticality carried by each Resource or Herd membership (§3.5); role describes the nature of the participation and does not affect the assessment.
 
 ### 8.8 Independent operational dimensions
 
@@ -967,7 +969,7 @@ Its own operational persistence should focus on information such as:
 - Health Assessments.
 - References and metadata needed to correlate external telemetry with resources.
 
-K9Ops may query external telemetry systems when required to evaluate checks, explain resource health or provide contextual information.
+Whether K9Ops should ever query external telemetry systems to evaluate checks, explain resource health or provide contextual information remains open.
 
 The read-only MVP does not. It retains references and metadata only: it holds no backend credential and issues no backend query, so an unreachable backend cannot change an assessment (`VISION.md` §4.3). A later phase that needs to query must first define which Check kind or view issues the query, which credentials it may use, and how the execution stays read-only. A Check that evaluates a backend query (§8.2) is a Check like any other, governed by its own registered contract and owning its own credential and query shape; an Observability Source never does. The distinction is what keeps the reference a reference.
 
@@ -991,9 +993,9 @@ No alert ingestion path exists in the read-only MVP: the only destination for an
 
 ### 10.4 Dashboard associations
 
-Users should be able to associate external dashboards with relevant Herds and resources.
+Users should be able to associate external dashboards and telemetry pages with relevant Herds and resources.
 
-A Dashboard Association is a reference to a dashboard managed by an external observability platform. It is not itself a dashboard implementation or a duplicate resource.
+A Dashboard Association is a reference to a dashboard or telemetry page managed by an external observability platform. It is not itself a dashboard implementation or a duplicate resource.
 
 An association may include:
 
@@ -1006,7 +1008,7 @@ An association may include:
 
 A Herd may have multiple associated dashboards, and a resource may have its own specialised dashboards.
 
-The initial implementation may use manually configured URLs. In the read-only MVP, a dashboard association is an operator-maintained link with a display name, provider and reference; it carries no live query or polling behaviour.
+The initial implementation may use manually configured URLs. In the read-only MVP, an association is an operator-maintained link with a display name, provider and reference; it carries no live query or polling behaviour. Structured telemetry source references remain Resource-scoped.
 
 The model should allow deeper integrations later, including provider-aware dashboard identifiers and contextual links that pass resource or Environment filters.
 
@@ -1015,6 +1017,8 @@ K9Ops should not require users to create, maintain or configure their dashboards
 ## 11. Security and maintenance state
 
 K9Ops must make security and maintenance information available as distinct operational dimensions.
+
+In the MVP, operators define Check conditions and thresholds, and external conclusions may be supplied by an operator or registered integration. K9Ops does not scan Resources for security problems, match components against an advisory database or perform its own vulnerability analysis. An operator-supplied SBOM is retained as a snapshot with provenance and component inventory; Findings established from it cite that evidence (`VISION.md` §4 and `M-18`).
 
 Examples include:
 
@@ -1110,7 +1114,9 @@ Backup policies and executions must be associated with the resources and data th
 
 Resources may be created manually, discovered automatically or introduced through integrations.
 
-Discovery must support heterogeneous environments, including:
+In the MVP, operators describe Resources and Relationships directly or import a reviewed inventory document; automatic discovery of the system or topology is not required (`OUT-05`). Read-only inspection of a registered Resource remains in scope. Automatic discovery may complement inventory in a later phase and must not itself grant Herd membership or management authority.
+
+If introduced, discovery should accommodate heterogeneous environments, including:
 
 - SSH-based Linux inspection.
 - Docker.
@@ -1123,7 +1129,7 @@ Discovery must support heterogeneous environments, including:
 
 Discovery must preserve provenance and support reconciliation with existing canonical resource identities and persisted resource identifiers.
 
-Discovery must not be restricted to physical or software infrastructure. Integrations may discover or update external services, quotas, certificates, provider accounts and other operationally relevant entities.
+Discovery, if introduced, must not be restricted to physical or software infrastructure. Integrations may discover or update external services, quotas, certificates, provider accounts and other operationally relevant entities.
 
 K9Ops must distinguish between:
 
@@ -1157,7 +1163,7 @@ Users must be able to review and resolve uncertain identity matches.
 
 The operational graph is a central K9Ops interface.
 
-It represents resources and their relationships while allowing users to understand different operational perspectives.
+It represents Resources, their Relationships and Herd memberships while allowing users to understand different operational perspectives. Herd membership cycles must remain navigable without unbounded traversal.
 
 The graph is not restricted to one hierarchy, one technical viewpoint or one category of infrastructure.
 
@@ -1182,7 +1188,9 @@ A view is a projection of the underlying domain model, not a separate copy of th
 
 ### 14.3 Saved graphical views
 
-Users must be able to create and save graphical views.
+Saved graphical views are a later-phase capability; the interactive topology itself is an MVP capability.
+
+Users should be able to create and save graphical views.
 
 A saved view may contain:
 
@@ -1207,13 +1215,13 @@ For example:
 
 The level of detail should be selectable according to the task and context.
 
-The interface must support filtering, grouping, semantic zoom, expand/collapse and drill-down navigation to prevent complex infrastructures from becoming unreadable.
+The interface should support filtering, grouping, semantic zoom, expand/collapse and drill-down to prevent complex infrastructures from becoming unreadable. Their exact MVP scope is for a feature specification.
 
 ### 14.5 Visual identity
 
 Resource types should provide meaningful default icons and visual representations.
 
-Users must be able to override visual identity at resource-instance level.
+Resource-instance visual overrides are a later-phase capability.
 
 Saved views may also provide view-specific presentation overrides without modifying the canonical resource.
 
@@ -1257,11 +1265,13 @@ AI must not become a mandatory component of the K9Ops architecture or a prerequi
 
 Core monitoring and health assessment must remain deterministic, testable and functional without an AI provider.
 
+The MVP provides reusable prompt templates for an operator's own local or external assistant to draft a JSON inventory of Herds, Resources and Relationships (`M-19`). K9Ops validates the untrusted document and presents it for review before import, rejecting invalid or unknown references. The format is also usable without AI and import must not grant credentials or management authority beyond the importing user's authority.
+
 ### 15.2 AI-assisted Check creation
 
 K9Ops should make it easier to create checks for resources and conditions that are not covered by built-in templates.
 
-An initial capability should be a collection of reusable, context-aware prompt templates.
+Prompt templates for generating Check implementations that K9Ops executes are deferred beyond the MVP (`OUT-09`). In a later phase, such templates may help an operator use their own assistant to propose an implementation for review and integration.
 
 These prompts may include:
 
@@ -1304,7 +1314,7 @@ Their execution must follow the same permission, isolation, credential and audit
 
 ### 15.4 AI-assisted operational understanding
 
-K9Ops may progressively provide AI assistance to interpret information already available through its domain model.
+An operator may use their own AI assistant to interpret information available through K9Ops. Later-phase assistance must retain the boundary in §15.6 rather than connecting K9Ops directly to an AI provider.
 
 Possible capabilities include:
 
@@ -1338,13 +1348,13 @@ All consequential operations remain subject to K9Ops permissions, management aut
 
 ### 15.6 AI providers and data protection
 
-K9Ops should support local and external AI providers through an extensible integration approach.
+The operator may choose a local or external AI assistant. K9Ops does not call an AI provider, hold its credentials or send it operational data for assistance.
 
 Users must retain control over which provider is used and which information is shared.
 
-Infrastructure credentials, private keys, access tokens and other secrets must never be exposed to AI providers as part of ordinary assistance.
+Infrastructure credentials, private keys, access tokens and other secrets must never be exposed to AI providers.
 
-Context supplied to an AI provider should be limited to the information required for the requested task.
+The operator decides what information to share; context supplied to an AI provider should be limited to the information required for the requested task.
 
 AI capabilities must remain optional, and failure or unavailability of an AI provider must not affect core monitoring and operational functions.
 
@@ -1371,7 +1381,7 @@ Self-observation must not become a prerequisite for recovery: K9Ops should not d
 
 ## 17. Validation scenarios
 
-The following real-world scenarios are used to validate the model.
+The following real-world scenarios validate the long-term model; they are not a commitment that every example or integration is available in the MVP.
 
 ### 17.1 K9Ops Herd
 
@@ -1461,11 +1471,15 @@ For example, a physical backup server may be:
 
 The domain model must support these relationships without duplication or artificial ownership constraints.
 
+A Herd can also be a member of another Herd. If two Herds contain each other, their health assessment must terminate, propagate independently observed member health according to criticality, and remain `Unknown` when the cycle has no independent Resource evidence (§3.4).
+
 ### 17.6 External observability
 
 The scenarios must also validate the separation between K9Ops and specialised observability tools.
 
-For example:
+In the MVP, an operator can associate a Grafana dashboard or telemetry page with the OnlineTri Herd and follow that link to investigate, without K9Ops querying the backend.
+
+A later-phase example could include:
 
 - Prometheus collects server and application metrics.
 - Grafana provides dashboards for the OnlineTri Herd.
@@ -1503,7 +1517,7 @@ These scenarios validate that K9Ops is not limited to physical infrastructure, s
 
 ### 17.8 AI-assisted Check creation
 
-The model should support an operator who wants to monitor a resource or condition for which K9Ops has no built-in Check template.
+After the MVP, the model may support an operator who wants to monitor a resource or condition for which K9Ops has no built-in Check template (`OUT-09`).
 
 For example:
 

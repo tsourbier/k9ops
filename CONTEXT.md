@@ -5,6 +5,10 @@ domain model is in [DOMAIN-MODEL.md](docs/DOMAIN-MODEL.md).
 
 ## Language
 
+**Herd membership**:
+An association by which a Herd includes a Resource or another Herd in its operational scope.
+_Avoid_: Assuming membership implies ownership or management authority.
+
 **Certificate slot**:
 A stable certificate use whose issued certificate may change through renewal.
 _Avoid_: Treating the issued certificate or its public key as the slot's identity.

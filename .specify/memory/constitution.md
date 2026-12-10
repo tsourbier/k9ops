@@ -3,11 +3,11 @@
 <!--
 Sync Impact Report
 ==================
-Version change: 2.2.0 -> 2.2.1
-Bump rationale: PATCH. Tagline changed from "Infrastructure under control. Observe. Protect. Maintain." to "Operations under control. Observe. Protect. Maintain." to reflect the platform's scope beyond conventional infrastructure. No normative rules changed.
+Version change: 2.2.1 -> 3.0.0
+Bump rationale: MAJOR. Audit fields previously required for every event now apply when relevant or identifiable; operation auditability remains required. Clarifies the scope of operational resources, security-led collector selection, and optional, reference-only MVP observability integrations.
 -->
 
-**Version:** 2.2.1 | **Status:** Active Baseline
+**Version:** 3.0.0 | **Status:** Active Baseline
 **Project:** K9Ops — Infrastructure Guardian
 **Tagline:** Operations under control. Observe. Protect. Maintain.
 **License:** Apache License 2.0
@@ -16,7 +16,7 @@ Bump rationale: PATCH. Tagline changed from "Infrastructure under control. Obser
 
 ## Preamble
 
-K9Ops is an open-source, self-hosted platform for observing, protecting, and maintaining heterogeneous IT infrastructure.
+K9Ops is an open-source, self-hosted platform for observing, protecting, and maintaining heterogeneous operational resources, including resources beyond traditional IT infrastructure.
 
 This Constitution is the supreme normative reference for K9Ops. Every specification, plan, task, pull request, test suite, and architectural decision MUST comply with it. Where this Constitution conflicts with any other project document, this Constitution prevails.
 
@@ -26,8 +26,8 @@ The key words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** ar
 
 ### Key Definitions
 
-- **Managed Infrastructure**: Any host, container, service, database, network endpoint, or configuration observed or maintained by K9Ops.
-- **State-Changing Operation**: Any action that modifies managed infrastructure, restarts services, alters configuration, installs/updates packages, or changes access controls.
+- **Managed Infrastructure**: The operational resources observed or maintained by K9Ops, including, for example, hosts, services, external APIs, certificates, and quotas. Observation does not imply authority to modify a resource.
+- **State-Changing Operation**: Any action that modifies managed infrastructure, such as restarting services, altering configuration, installing/updating packages, or changing a resource's access controls. Changes to inventory and lifecycle metadata inside K9Ops are not changes to managed infrastructure.
 - **Secret**: Any credential, SSH private key, API token, password, or certificate private key whose exposure could compromise confidentiality or integrity.
 - **Single-Operator Mode**: An explicit, opt-in system policy (disabled by default) allowing a single authorized human operator to hold multiple workflow roles (such as requester and approver) while preserving full auditability.
 
@@ -66,16 +66,18 @@ The key words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** ar
 ### IV. Least Privilege & Blast-Radius Containment (NON-NEGOTIABLE)
 
 - Remote management MUST NOT require a proprietary K9Ops agent on managed hosts. Standard SSH, Ansible, Prometheus exporters, and log shippers MAY be used.
+- Where a threat model justifies it, a narrowly scoped collector or script that pushes observations MAY be preferable to allowing inbound access.
 - Installing or modifying collectors/exporters on a managed host is a state-changing operation governed by Principle III and Principle V.
 - Remote execution MUST NOT use unrestricted root SSH login; it MUST use dedicated service accounts with narrowly scoped `sudo` rules or command allowlists.
 - Arbitrary raw shell execution from user input MUST NOT be permitted; maintenance operations MUST map to typed, parameter-validated, allowlisted actions.
 - Infrastructure credentials MUST NOT be readable by users through the UI or API once stored.
-- Infrastructure entities MUST maintain canonical, stable internal identifiers independent of mutable hostnames or IP addresses.
+- Operational resources MUST maintain canonical, stable internal identifiers independent of mutable hostnames or IP addresses.
 
 ### V. Immutable & Redacted Audit Trail (NON-NEGOTIABLE)
 
 - Every authentication event, authorization denial, secret access/rotation, policy change, and state-changing operation MUST generate an append-only audit record.
-- Audit records MUST capture: correlation ID, actor identity (human or service), action type, target canonical resource ID, timestamp (UTC), request/approval linkage, outcome, and diagnostic error summary.
+- Audit records MUST capture correlation ID, actor identity when established, action type, timestamp (UTC), outcome, and the target identity when identifiable. An unknown identity MUST NOT be represented as an authenticated actor.
+- When a state-changing operation targets a resource, its audit records MUST identify the canonical resource and link to the request and approval when applicable. Failure records MUST include a secret-redacted diagnostic error summary when available.
 - Application code MUST NOT expose `UPDATE` or ordinary `DELETE` operations on audit records. Records MUST remain immutable throughout their configured retention period. Expired records MAY be removed only by a separately authorized, audited retention process.
 - All audit payloads and application logs MUST pass through a centralized secret-redaction filter before persistence or emission.
 
@@ -86,6 +88,7 @@ The key words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** ar
   - `SecretsProvider` (OpenBao as reference adapter; local encrypted/env adapter for lightweight dev/CI)
   - `RemoteExecutor` (SSH / Ansible adapter)
   - `DiscoveryProvider` & `ObservabilityProvider`
+- These interfaces do not require automatic discovery or telemetry-backend queries in the MVP. External observability integrations are optional; in the MVP they provide operator-configured references only, without backend credentials, queries, proxying, embedding, or polling.
 - Microservices MUST NOT be introduced without a documented Architecture Decision Record (ADR) proving necessity.
 
 ### VII. Kubernetes-Native & Reproducible Deployment
@@ -118,7 +121,7 @@ The key words **MUST**, **MUST NOT**, **SHOULD**, **SHOULD NOT**, and **MAY** ar
 | Primary Database | PostgreSQL | UUIDv7 primary keys; Flyway versioned migrations |
 | Secrets Management | OpenBao | Accessed strictly via `SecretsProvider` port |
 | Remote Execution | SSH / Ansible | Scoped accounts, allowlisted actions, command timeouts |
-| Observability | Prometheus, Grafana, OpenSearch | Reference integrations; K9Ops exposes `/actuator/health` & Prometheus metrics |
+| Observability | Prometheus, Grafana, OpenSearch | Optional reference integrations; K9Ops exposes `/actuator/health` & Prometheus metrics |
 | Deployment | Kubernetes (Helm/manifests) + Docker Compose | Single-VPS friendly; no managed-cloud lock-in |
 | Config Encryption | SOPS + age | For repository-tracked deployment secrets |
 | CI/CD & Spec Tooling | GitHub Actions + GitHub Spec Kit | Automated quality, security, and SBOM gates |
@@ -156,4 +159,4 @@ Every pull request and release build MUST execute automated CI checks and fail c
 
 K9Ops MUST favour the simplest architecture that satisfies its security, reliability and functional requirements. Operational complexity introduced by a feature MUST be justified by measurable value. The project MUST remain installable, maintainable and recoverable by a single technically proficient operator. Optional integrations MUST NOT become mandatory dependencies for the core platform.
 
-**Version**: 2.2.1 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-09
+**Version**: 3.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-10
