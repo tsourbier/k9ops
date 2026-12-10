@@ -1,10 +1,9 @@
 # K9Ops Domain Model
 
-**Version:** 0.14  
-**Status:** Working draft  
+**Status:** Unreleased draft — nothing published, no version assigned or cited.  
 **Project:** K9Ops — Operations under control. Observe. Protect. Maintain.
 
-*Aligned with Product Vision v1.8*
+*This document owns vocabulary and conceptual structure; scope is bound by [VISION.md](VISION.md).*
 
 ## 1. Purpose
 

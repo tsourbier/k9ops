@@ -1,68 +1,39 @@
 # K9Ops Data Model (MVP Baseline)
 
-**Version:** 1.13.0 | **Status:** Active Baseline
+**Status:** Unreleased draft — nothing published, no version assigned or cited.
 
 **Project:** K9Ops — Operations under control. Observe. Protect. Maintain.
 
-**Aligns With:** `constitution.md` (v2.2.1), `VISION.md` (v1.8), `DOMAIN-MODEL.md` (v0.14)
+**Document set:** [VISION.md](VISION.md) binds scope, [CONCEPTS.md](CONCEPTS.md) explains it,
+[DOMAIN-MODEL.md](DOMAIN-MODEL.md) owns the vocabulary, and this document owns persistence. All
+four are drafts, written as though the MVP shipped in one piece because it has not shipped at
+all. The decisions that shaped them are recorded once below, without a changelog.
 
-**Alignment Note (v1.13.0):** Makes the read-only MVP's external-observability surface match
-`VISION.md` §4.3. An `observability_sources` row (§3.9) is a reference to where a Resource's
-telemetry lives, not a client that reads it: `connection_secret_ref` and
-`last_successful_query_at` are removed rather than left nullable, `enabled` now means "presented"
-and `backend_ref`/`resource_selector_json` are described as display metadata. The open question
-is recorded in §15 item 9 instead of being answered by a reserved column. `DOMAIN-MODEL.md`
-§10.2 now scopes querying to a later phase, and §10.3 records that external alert ingestion
-cannot precede Notifications. No other table, column, enum value, identity key, roll-up rule or
-state machine is changed.
+## Baseline decisions
 
-**Alignment Note (v1.12.0):** States the read-only MVP's dependency position as three testable
-invariants in §6.3, so that the deferred dependency-aware roll-up in `DOMAIN-MODEL.md` §3.4 is
-expressed in this document as an absence rather than as a note. Consistent with `VISION.md`
-§7.5, which separates presenting dependency context (MVP) from computing dependency impact
-(`OUT-04`). No table, column, enum value, identity key, roll-up outcome or state machine is
-changed: the algorithm already behaved this way and §6.3 now says so explicitly.
-
-**Alignment Note (v1.10.0):** Gives the MVP's SBOM commitment (`VISION.md` `M-18`) a persistence
-contract. Adds table `resource_sboms` (§3.16) — an operator-supplied SBOM snapshot carrying
-provenance, production time, document digest and a normalized component inventory — plus
-`resource_findings.source_sbom_id` so that a finding stays attributable to the snapshot that
-established it, and `system_settings.sbom_stale_after_seconds` for freshness. Adds the
-`SBOM_INGESTED` audit action and the `RESOURCE_SBOM` audit target type, so that supplying or
-superseding evidence is attributable like any other state-changing write. SBOM documents are
-evidence about a Resource, not Resources: they get no canonical key and never enter
-reconciliation. No existing table, column, enum value, identity key, roll-up rule or state
-machine is changed.
-
-**Alignment Note (v1.9.0):** Opens the Check vocabulary to contract-driven, registered Check
-kinds, and promotes Certificate to an MVP resource type. `checks.check_type` becomes
-`checks.check_kind` (`VARCHAR(64)`), a registry key rather than a closed enumeration, paired with
-`checks.contract_version` for the configuration and result contract it conforms to. Adds the
-`CERTIFICATE` resource type and `SECURITY` category, the `cert-slot:` canonical key and the
-`TLS_CERTIFICATE_EXPIRY` check kind, and retires the certificate candidate contract from §16.1.
-No other table, column, enum value, identity key, roll-up rule or state machine is changed.
-
-**Alignment Note (v1.8.0):** Promotes Dashboard Associations from deferred to the read-only MVP,
-per `VISION.md` §7 and `DOMAIN-MODEL.md` §10.4. Adds table `dashboard_associations` (§3.15) with
-its constraints and indexes; §10 becomes the phase-1 contract note for that table.
-Reconciles with `DOMAIN-MODEL.md` v0.9: `FindingSeverity` now cites §11.1 where the domain defines
-the scale; `resource_findings` records the per-resource multiplicity ruling (§3.13);
-`AggregateHealthStatus` states why it has no `UNREACHABLE`; the ephemeral-resource carve-out cites
-§13.1; certificate slot identity is defined in §4.2; §16.4 walkthrough labels and limitations are
-corrected against the private references; the `approved_by_user_id` reference is fixed. No table,
-column, enum value, identity key, roll-up rule or state machine is changed.
-
-**Alignment Note (v1.7.0):** Adds deferred scenario coverage and candidate contracts in §16.
-The existing MVP tables, enums, identity and roll-up rules are unchanged. Certificate resources
-in the future model retain stable identity across renewal; issuance history is distinct.
-
-**Alignment Note (v1.6.0):** Reconciles v1.5.0 with decisions taken during the v0.7 domain-model
-alignment review. Adds first-class Check duration, multi-finding security/maintenance modelling
-with retention, per-resource push-reporting interval resolution, out-of-the-box Kubernetes and
-Docker resource types, and a `DB_CONNECTIVITY` check type. Records the MVP representation of
-Observations and the deferred status of explicit per-resource capabilities and dependency-aware
-roll-up. No existing table, column, enum value, canonical identity key, health roll-up rule or
-state machine is removed or semantically changed.
+- **Check kinds are a registry, not an enumeration.** `checks.check_kind` (`VARCHAR(64)`) is a
+  registry key paired with `contract_version`, so adding or retiring a kind is a registry change
+  rather than a migration, and a kind is not bound to a resource type (§3.12).
+- **Certificate is a core resource type, not a special case of a generic target.** It carries the
+  `CERTIFICATE` resource type and `SECURITY` category (§4), a `cert-slot:` canonical key (§5), and
+  a slot identity owned by `DOMAIN-MODEL.md` §4.2; issuance history is read from `check_results`
+  rather than stored in a table of its own.
+- **An SBOM is evidence about a Resource, never a Resource.** It is an operator-supplied snapshot
+  with provenance, production time, document digest and a normalized component inventory; a
+  Finding stays attributable to the snapshot that established it; freshness is computed from
+  `produced_at`, not stored; no component is matched against an advisory feed (§3.16).
+- **Dependency context is presented, not computed.** The MVP shows topology and per-Resource
+  health; it does not derive a Resource's health from its dependencies. §6.3 states that absence
+  as three testable invariants (`OUT-04`).
+- **External observability is reference-only.** An `observability_sources` row records where a
+  Resource's telemetry lives so an operator can be linked to it; no credential is held and no
+  query is issued. The capability is an open question (§15 item 9), not a reserved column (§3.9).
+- **Dashboard associations are in the MVP; Notifications are not.** A dashboard is associated
+  with Herds and Resources as a reference (§3.15). The notification inbox is deferred and incident
+  management is a permanent non-goal, so no notification table is defined (§9).
+- **The MVP is read-only.** Identity, health and maintenance state are observed; no action against
+  managed infrastructure is modelled. High-volume telemetry, alert ingestion and dependency-aware
+  roll-up stay in §16 until a phase contract exists for them.
 
 ## 1. Purpose & Scope Boundaries
 
@@ -88,7 +59,7 @@ dedicated observability backends; this model defines how K9Ops correlates it wit
 
 ### MVP vs. Deferred Scope
 
-| Included in Read-Only MVP (`data-model.md` v1.13)                                                          | Deferred to Phase 2+ (Do Not Implement Yet)                        |
+| Included in Read-Only MVP                                                                                  | Deferred to Phase 2+ (Do Not Implement Yet)                        |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Users, service principals, RBAC, MFA metadata and Single-Operator Mode policy                             | Custom dynamic RBAC roles & OIDC external identity mapping         |
 | Append-only `audit_events` with controlled retention expiry                                                | Long-term external SIEM / OpenSearch audit streaming               |

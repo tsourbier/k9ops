@@ -2,7 +2,7 @@
 
 _Companion to [VISION.md](VISION.md) — the reasoning and definitions behind the vision, not a second source of scope._
 
-**Version 1.6** — External observability kept reference-only: a telemetry source reference is a link, not a client, so the MVP holds no backend credential and issues no backend query. Dependency health presented rather than computed in the MVP, with computed impact analysis deferred to `OUT-04`. Notifications split into deferred inbox and excluded incident management. SBOM as operator-supplied evidence with provenance and attribution, not an analysis input. Check kinds are registered, contract-driven and not bound to a resource type; Certificate is an MVP resource type. Aligned with vision 1.8. Originally split out of `VISION.md` during the 1.2 revision.
+**Status:** Unreleased draft — nothing published, no version assigned or cited. Originally split out of `VISION.md`.
 
 ## How to use this document
 
