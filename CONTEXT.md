@@ -1,5 +1,7 @@
 # K9Ops
 
+**Version:** 0.1 | **Status:** Unreleased draft.
+
 The operational language for describing infrastructure and its observed state. The fuller
 domain model is in [DOMAIN-MODEL.md](docs/DOMAIN-MODEL.md).
 

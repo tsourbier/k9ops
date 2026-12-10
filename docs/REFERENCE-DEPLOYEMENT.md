@@ -1,6 +1,6 @@
 # K9Ops Reference Deployment — Self-Observation
 
-**Version:** 0.2 (draft)
+**Version:** 0.1 (draft)
 **Status:** Working draft
 **Audience:** Public
 **Purpose:** A concrete, worked instantiation of the K9Ops self-observation Herd (`k9ops-self`)
@@ -11,7 +11,7 @@ against `DOMAIN-MODEL.md` v0.8 and `data-model.md` v1.6.0, including external co
 2. A validation that the domain and data models cover a realistic self-hosted deployment.
 3. A gap log — what the current models do not (yet) cover, with workarounds and recommendations.
 
-**Changelog (v0.2):** Adds Tailscale operator + control plane as a modeled external connectivity
+**Earlier draft (v0.2):** Added Tailscale operator + control plane as a modeled external connectivity
 path (operator access to K9Ops), adds persistent storage as a first-class `VOLUME` concept
 (proposed resource type), introduces health-check scenarios for volume capacity and Tailscale
 outage, updates the graph and data-model row sets, and adds gaps G12–G14 covering external
@@ -21,6 +21,8 @@ connectivity and storage observability.
 judged against `DOMAIN-MODEL.md` v0.8 and `data-model.md` v1.6.0, and the gap log is only
 meaningful as a record of what those versions could not express. It is not maintained in step
 with the models and MUST NOT be read as current scope: `VISION.md` and `DATA-MODEL.md` govern.
+References below to scenario revisions v0.1 and v0.2 describe pre-baseline drafts, not the
+current document version.
 Two consequences are worth stating so the drift is not mistaken for a contradiction: its
 "check type" vocabulary predates the open `check_kind` registry (`DATA-MODEL.md` §3.12), and
 several gaps it records are now closed in the models — for example `CERTIFICATE` is an MVP

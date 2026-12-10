@@ -3,11 +3,11 @@
 <!--
 Sync Impact Report
 ==================
-Version change: 2.2.1 -> 3.0.0
-Bump rationale: MAJOR. Audit fields previously required for every event now apply when relevant or identifiable; operation auditability remains required. Clarifies the scope of operational resources, security-led collector selection, and optional, reference-only MVP observability integrations.
+Baseline reset: 3.0.0 -> 1.0.0
+Rationale: The project owner selected 1.0.0 as the first constitution baseline before implementation. Earlier version labels identify pre-baseline drafts; this reset changes no substantive rules. Future amendments follow the semantic versioning rules below.
 -->
 
-**Version:** 3.0.0 | **Status:** Active Baseline
+**Version:** 1.0.0 | **Status:** Active Baseline
 **Project:** K9Ops — Infrastructure Guardian
 **Tagline:** Operations under control. Observe. Protect. Maintain.
 **License:** Apache License 2.0
@@ -159,4 +159,4 @@ Every pull request and release build MUST execute automated CI checks and fail c
 
 K9Ops MUST favour the simplest architecture that satisfies its security, reliability and functional requirements. Operational complexity introduced by a feature MUST be justified by measurable value. The project MUST remain installable, maintainable and recoverable by a single technically proficient operator. Optional integrations MUST NOT become mandatory dependencies for the core platform.
 
-**Version**: 3.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-10
+**Version**: 1.0.0 | **Ratified**: 2026-12-05 | **Last Amended**: 2026-12-10

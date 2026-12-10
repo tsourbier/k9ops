@@ -2,7 +2,7 @@
 
 _Companion to [VISION.md](VISION.md) — the reasoning and definitions behind the vision, not a second source of scope._
 
-**Status:** Unreleased draft — nothing published, no version assigned or cited. Originally split out of `VISION.md`.
+**Version:** 0.1 | **Status:** Unreleased draft. Originally split out of `VISION.md`.
 
 ## How to use this document
 

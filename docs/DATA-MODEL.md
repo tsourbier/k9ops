@@ -1,13 +1,13 @@
 # K9Ops Data Model (MVP Baseline)
 
-**Status:** Unreleased draft — nothing published, no version assigned or cited.
+**Version:** 0.1 | **Status:** Unreleased draft.
 
 **Project:** K9Ops — Operations under control. Observe. Protect. Maintain.
 
 **Document set:** [VISION.md](VISION.md) binds scope, [CONCEPTS.md](CONCEPTS.md) explains it,
 [DOMAIN-MODEL.md](DOMAIN-MODEL.md) owns the vocabulary, and this document owns persistence. All
-four are drafts, written as though the MVP shipped in one piece because it has not shipped at
-all. The decisions that shaped them are recorded once below, without a changelog.
+four are versioned drafts describing an MVP baseline, not a released product. The decisions
+that shaped them are recorded once below, without a changelog.
 
 ## Baseline decisions
 

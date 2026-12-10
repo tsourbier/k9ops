@@ -4,7 +4,7 @@
 
 _Know what you operate. Understand how it connects. See what needs attention. Act with confidence._
 
-**Status:** Unreleased draft — nothing published, no version assigned or cited. Explanatory depth in [CONCEPTS.md](CONCEPTS.md).
+**Version:** 0.1 | **Status:** Unreleased draft. Explanatory depth in [CONCEPTS.md](CONCEPTS.md).
 
 ## Document authority
 
