@@ -24,7 +24,7 @@ RUN --mount=type=cache,id=maven-repo,target=/root/.m2 \
     mvn -B -q -DskipTests package
 
 # --- Runtime -----------------------------------------------------------------
-FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70 AS runtime
+FROM eclipse-temurin:25-jre-alpine@sha256:69c2a26e9894016e274c880fa542956d005b3755f84db765145185e87405bd89 AS runtime
 
 ARG VERSION=dev
 ARG REVISION=unknown
