@@ -1,0 +1,28 @@
+# Production edge: TLS terminated here.
+#
+# Default: automatic ACME (Let's Encrypt / ZeroSSL). This requires a publicly
+# resolvable K9OPS_PUBLIC_HOST and inbound 80/443. For a Debian server without
+# public DNS, mount operator-provided certificates and replace `tls` below with:
+#
+#   tls /etc/caddy/certs/fullchain.pem /etc/caddy/certs/privkey.pem
+#
+{$K9OPS_PUBLIC_HOST} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	reverse_proxy app:8080 {
+		header_up X-Forwarded-Proto https
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

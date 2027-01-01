@@ -1,0 +1,57 @@
+# Development container stack. The whole toolchain (JDK, Maven, Node, Docker CLI)
+# lives inside `dev`; only Postgres runs beside it. Nothing is installed on the
+# host. This file is driven by .devcontainer/devcontainer.json — plain
+# `docker compose up` on it starts an empty base image.
+#
+# Never use this file outside development: the dev container mounts the Docker
+# socket, which is root-equivalent on the host.
+name: ${COMPOSE_PROJECT_NAME:-k9ops-dev}
+
+services:
+  dev:
+    image: mcr.microsoft.com/devcontainers/base:bookworm
+    command: sleep infinity
+    init: true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ../..:/workspaces/k9ops:cached
+      - maven-repo:/home/vscode/.m2
+      - node-modules:/workspaces/k9ops/frontend/node_modules
+    environment:
+      K9OPS_DB_URL: jdbc:postgresql://postgres:5432/k9ops
+      K9OPS_DB_USER: k9ops
+      K9OPS_DB_PASSWORD: k9ops-dev-only
+      # The dev profile binds 127.0.0.1 and permits insecure cookies there only.
+      SPRING_PROFILES_ACTIVE: dev
+      K9OPS_LOCAL_SECRET_KEY_FILE: /workspaces/k9ops/deploy/compose/secrets/local.key
+      # Vite must listen on all interfaces so the host can reach the forwarded port.
+      VITE_HOST: 0.0.0.0
+      VITE_API_TARGET: http://127.0.0.1:8080
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    # Development-only credentials so the stack needs no .env file. The separate
+    # project name, volume and host port keep it clear of the test and staging
+    # stacks running on the same machine.
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: k9ops
+      POSTGRES_USER: k9ops
+      POSTGRES_PASSWORD: k9ops-dev-only
+    volumes:
+      - postgres-dev:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:55432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U k9ops -d k9ops"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  maven-repo:
+  node-modules:
+  postgres-dev:

@@ -1,0 +1,37 @@
+# Staging edge: TLS terminated here with Caddy's local CA, so the staging host
+# does not need public DNS or a publicly trusted certificate.
+#
+# The CA lives in the caddy-data volume and is stable across restarts. Each
+# client machine must trust it once:
+#   docker compose ... cp edge:/data/caddy/pki/authorities/local/root.crt ./root.crt
+#   sudo security add-trusted-cert -d -r trustRoot \
+#     -k /Library/Keychains/System.keychain root.crt        # macOS
+#   sudo cp root.crt /usr/local/share/ca-certificates/k9ops-staging.crt \
+#     && sudo update-ca-certificates                         # Debian
+{
+	# Keep the local CA stable across restarts by persisting /data (caddy-data).
+	local_certs
+}
+
+{$K9OPS_STAGING_HOST:k9ops.localhost}:8443 {
+	tls internal
+
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=86400"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	reverse_proxy app:8080 {
+		header_up X-Forwarded-Proto https
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

@@ -1,0 +1,57 @@
+# Staging overlay: production profile, OpenBao, TLS at the edge, loopback-only
+# host exposure. Use together with compose.yaml and compose.openbao.yaml:
+#
+#   docker compose -p k9ops-stg --env-file /etc/k9ops/staging.env \
+#     -f compose.yaml -f compose.openbao.yaml -f compose.staging.yaml up -d
+#
+# The application is never published on the host; only the edge is.
+services:
+  app:
+    environment:
+      K9OPS_BIND_ADDRESS: 0.0.0.0
+      K9OPS_SECRETS_PROVIDER: openbao
+      K9OPS_TRUSTED_PROXIES: ${K9OPS_TRUSTED_PROXIES:-172.28.0.0/24}
+    ports: !reset []
+
+  edge:
+    image: caddy:2.8-alpine@sha256:af32e97399febea808609119bb21544d0265c58a02836576e32a2d082c262c17
+    environment:
+      K9OPS_STAGING_HOST: ${K9OPS_STAGING_HOST:-k9ops.localhost}
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8443:8443"
+    volumes:
+      - ./Caddyfile.staging:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8443"]
+      interval: 20s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
+    restart: unless-stopped
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${K9OPS_SUBNET:-172.28.0.0/24}
+
+volumes:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,40 @@
+{
+  "name": "K9Ops dev",
+  "dockerComposeFile": ["../deploy/compose/compose.devcontainer.yaml"],
+  "service": "dev",
+  "workspaceFolder": "/workspaces/k9ops",
+  "remoteUser": "vscode",
+  "features": {
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "21",
+      "installMaven": true
+    },
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22"
+    },
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
+      "moby": false
+    },
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "forwardPorts": [5173, 8080, 55432],
+  "portsAttributes": {
+    "5173": { "label": "frontend (Vite)", "onAutoForward": "openBrowser" },
+    "8080": { "label": "backend (Spring Boot)", "onAutoForward": "silent" },
+    "55432": { "label": "postgres", "onAutoForward": "silent" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "vmware.vscode-boot-dev-pack",
+        "vscjava.vscode-java-pack",
+        "Vue.volar",
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "ms-playwright.playwright",
+        "redhat.vscode-xml"
+      ]
+    }
+  }
+}

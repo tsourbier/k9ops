@@ -8,10 +8,12 @@ export default defineConfig({
     alias: {'@': fileURLToPath(new URL('./src', import.meta.url))}
   },
   server: {
+    // 0.0.0.0 so the dev container's Vite server is reachable from the host.
+    host: process.env.VITE_HOST ?? '127.0.0.1',
     port: 5173,
     proxy: {
-      '/api': 'http://127.0.0.1:8080',
-      '/actuator': 'http://127.0.0.1:8080'
+      '/api': process.env.VITE_API_TARGET ?? 'http://127.0.0.1:8080',
+      '/actuator': process.env.VITE_API_TARGET ?? 'http://127.0.0.1:8080'
     }
   },
   test: {

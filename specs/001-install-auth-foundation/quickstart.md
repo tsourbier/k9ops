@@ -46,7 +46,7 @@ docker compose \
 docker compose \
   -f deploy/compose/compose.yaml \
   -f deploy/compose/compose.dev.yaml \
-  run --rm k9ops-cli install
+  run --rm cli install
 ```
 
 The installer prompts for the administrator email, display name, password and confirmation. The password prompt must not echo.
@@ -65,7 +65,7 @@ The web interface is ready. Sign in with the password you entered.
 docker compose \
   -f deploy/compose/compose.yaml \
   -f deploy/compose/compose.dev.yaml \
-  up -d k9ops-web
+  up -d app edge
 ```
 
 Open `http://localhost:8080` and sign in. With the default policy, the first sign-in must be completed by enrolling a TOTP authenticator before any other protected function is available.
@@ -76,7 +76,7 @@ Open `http://localhost:8080` and sign in. With the default policy, the first sig
 docker compose \
   -f deploy/compose/compose.yaml \
   -f deploy/compose/compose.dev.yaml \
-  run --rm k9ops-cli install
+  run --rm cli install
 ```
 
 Expected result: the command refuses because the installation is complete, exits with code `2`, and writes an `INSTALL_REFUSED` audit event.
@@ -120,7 +120,7 @@ kubectl delete pod -n k9ops k9ops-install
 Then expose the service locally:
 
 ```bash
-kubectl port-forward --namespace k9ops service/k9ops-web 8080:8080
+kubectl port-forward --namespace k9ops service/k9ops 8080:8080
 ```
 
 Expected result: the same bootstrap, sign-in and MFA journey as the Compose path.
@@ -196,7 +196,7 @@ anything that must persist.
 
    ```bash
    docker compose -f deploy/compose/compose.yaml -f deploy/compose/compose.dev.yaml \
-     run --rm k9ops-cli admin reset-mfa --email admin@example.com
+     run --rm cli admin reset-mfa --email admin@example.com
    ```
 
    Confirm the action is audited with actor `SYSTEM` and `details_json.channel = "cli"`.

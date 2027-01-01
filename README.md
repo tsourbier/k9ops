@@ -20,6 +20,26 @@ immutable audit trail.
 - Evaluation bundle: [deploy/helm/k9ops-eval/README.md](deploy/helm/k9ops-eval/README.md) (non-production)
 - Specification and plan: [specs/001-install-auth-foundation](specs/001-install-auth-foundation/plan.md)
 
+## Delivery pipeline (M-03)
+
+Staging and production are deployed from CI, never from a laptop: every image is
+built once, scanned, signed, pushed by digest, smoke-tested through the real
+installer, and only then rolled out over Tailscale SSH with an automatic
+rollback when the health gate fails.
+
+| Workflow | Trigger | What it does |
+| --- | --- | --- |
+| [ci.yml](.github/workflows/ci.yml) | pull request | backend, frontend, Helm and compose-overlay validation, secret scan, Trivy |
+| [publish.yml](.github/workflows/publish.yml) | push to `main`, `v*` tag | build → scan → SBOM → Cosign sign → E2E → deploy staging or production |
+| [deploy.yml](.github/workflows/deploy.yml) | reusable | Tailscale SSH rollout to `/opt/k9ops` and health gate |
+
+- Release runbook: [docs/operations/release.md](docs/operations/release.md)
+- Delivery specification: [specs/002-delivery-pipeline](specs/002-delivery-pipeline/plan.md)
+- Fully containerized development: open the repository in the bundled
+  [.devcontainer](.devcontainer/devcontainer.json); PostgreSQL runs beside it and
+  nothing is installed on the host. See
+  [docs/operations/install.md § 2.0](docs/operations/install.md).
+
 Quick local validation:
 
 ```bash

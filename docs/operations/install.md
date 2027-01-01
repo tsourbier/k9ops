@@ -5,6 +5,10 @@ the configured secrets provider and the interactive installer that creates the
 first administrator. No default credential exists, and there is no browser
 setup endpoint.
 
+The pipeline that builds, signs and deploys the image to staging and production is
+documented separately in [release.md](release.md). This runbook covers the
+manual and Kubernetes paths.
+
 ## 1. Prerequisites
 
 | Component | Minimum |
@@ -21,6 +25,27 @@ a superuser and is **not** the audit-retention role. The retention role is
 provisioned by a later retention feature and is never granted to the application.
 
 ## 2. Local Docker Compose
+
+### 2.0 Dev container (recommended for development)
+
+The repository ships a `.devcontainer` with Java 21, Node 22, Maven, the GitHub
+CLI and the Docker CLI. Only PostgreSQL runs beside it; nothing is installed on
+the host. Open the repository in a dev container and start both processes in
+separate terminals:
+
+```bash
+cd backend && ./mvnw spring-boot:run      # 127.0.0.1:8080, dev profile
+cd frontend && npm run dev                # 0.0.0.0:5173, /api proxied to the backend
+```
+
+The container supplies `SPRING_PROFILES_ACTIVE=dev`, the local secrets key file,
+`VITE_HOST` and `VITE_API_TARGET`; `post-create.sh` generates the key on first
+creation. The dev profile binds the backend to loopback and is the only profile
+allowed to issue non-Secure cookies. The container mounts the Docker socket and
+must never be used outside development.
+
+Staging and production do not use this container; see
+[release.md](release.md) for those environments.
 
 ### 2.1 Prepare configuration and the development key
 

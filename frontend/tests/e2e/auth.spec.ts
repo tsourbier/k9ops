@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { totp } from './totp'
 
 /**
  * These journeys run against a deployed Compose stack with a completed
@@ -10,12 +11,25 @@ const password = process.env.K9OPS_E2E_PASSWORD
 test.describe('authentication', () => {
   test.skip(!email || !password, 'E2E credentials are not configured')
 
-  test('signs in, reaches the profile and signs out', async ({page}) => {
+  test('signs in, enrolls the authenticator, reaches the profile and signs out', async ({page}) => {
     await page.goto('/login')
     await page.getByLabel('Email').fill(email!)
     await page.getByLabel('Password').fill(password!)
     await page.getByRole('button', {name: 'Sign in'}).click()
-    await expect(page.getByRole('heading', {name: 'Profile'})).toBeVisible()
+
+    const enroll = page.getByRole('heading', {name: 'Enroll your authenticator'})
+    const profile = page.getByRole('heading', {name: 'Profile'})
+    await expect(enroll.or(profile)).toBeVisible()
+
+    if (await enroll.isVisible()) {
+      // A privileged account must enroll MFA on its first sign-in. The secret is
+      // shown once, so the code is generated from it immediately.
+      const secret = (await page.locator('.secret').first().innerText()).trim()
+      await page.getByLabel('Authentication code').fill(totp(secret))
+      await page.getByRole('button', {name: 'Activate MFA'}).click()
+    }
+
+    await expect(profile).toBeVisible()
     await page.getByRole('button', {name: 'Sign out'}).click()
     await expect(page.getByRole('heading', {name: 'Sign in to K9Ops'})).toBeVisible()
   })

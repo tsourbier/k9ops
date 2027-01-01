@@ -1,8 +1,15 @@
-name: k9ops
+name: ${COMPOSE_PROJECT_NAME:-k9ops}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+    logging: *default-logging
     environment:
       POSTGRES_DB: ${K9OPS_DB_NAME:-k9ops}
       POSTGRES_USER: ${K9OPS_DB_USER:-k9ops}
@@ -20,6 +27,7 @@ services:
 
   app:
     image: ${K9OPS_IMAGE:-k9ops:local}
+    logging: *default-logging
     build:
       context: ../..
       dockerfile: Dockerfile
@@ -67,6 +75,7 @@ services:
 
   cli:
     image: ${K9OPS_IMAGE:-k9ops:local}
+    logging: *default-logging
     profiles: ["tools"]
     depends_on:
       postgres:

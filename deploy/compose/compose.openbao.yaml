@@ -3,7 +3,7 @@
 # secure responses and refuses insecure cookies on a non-loopback bind.
 services:
   openbao:
-    image: openbao/openbao:2.1.0
+    image: openbao/openbao:2.1.0@sha256:7de07aa6df3937d44c96c2d65c188b2d4a70546f2a764ad4510301305af6a223
     command: ["server", "-config=/openbao/config/openbao.hcl"]
     environment:
       BAO_ADDR: http://0.0.0.0:8200

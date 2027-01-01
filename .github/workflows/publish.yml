@@ -1,0 +1,177 @@
+name: Publish
+
+# One image per commit. The digest produced here is the only input any
+# deployment accepts: staging promotes it automatically, production promotes it
+# from a version tag behind the protected `production` environment.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write # Cosign keyless signing
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build:
+    name: Build, scan, sign and push
+    runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
+      image: ${{ steps.reference.outputs.ref }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.10.0
+      - name: Authenticate to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.3.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image metadata
+        id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.7.0
+        with:
+          images: ${{ env.REGISTRY }}/${{ github.repository }}
+          tags: |
+            type=sha,format=long,prefix=sha-
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.13.0
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            REVISION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: true
+          sbom: true
+      - name: Record the immutable reference
+        id: reference
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "ref=${REGISTRY}/${GITHUB_REPOSITORY}@${DIGEST}" >>"$GITHUB_OUTPUT"
+      - name: Scan the published image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ env.REGISTRY }}/${{ github.repository }}@${{ steps.build.outputs.digest }}
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          ignore-unfixed: true
+      - name: Generate SBOM
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.20.6
+        with:
+          image: ${{ env.REGISTRY }}/${{ github.repository }}@${{ steps.build.outputs.digest }}
+          format: spdx-json
+          artifact-name: k9ops-${{ github.sha }}.spdx.json
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.0
+      - name: Sign the image
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: cosign sign --yes "${REGISTRY}/${GITHUB_REPOSITORY}@${DIGEST}"
+
+  e2e:
+    name: End-to-end install
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    env:
+      K9OPS_IMAGE: ${{ needs.build.outputs.image }}
+      K9OPS_DB_PASSWORD: ci-e2e-${{ github.run_id }}-database
+      COMPOSE_PROJECT_NAME: k9ops-e2e-${{ github.run_id }}
+      K9OPS_E2E_EMAIL: admin@k9ops.test
+      K9OPS_E2E_NAME: K9Ops E2E Administrator
+      K9OPS_E2E_PASSWORD: ci-e2e-${{ github.run_id }}-Passw0rd
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+      - name: Authenticate to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.3.0
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create the development secrets key
+        run: |
+          install -d -m 700 deploy/compose/secrets
+          openssl rand -out deploy/compose/secrets/local.key 32
+          chmod 600 deploy/compose/secrets/local.key
+      - name: Start PostgreSQL
+        working-directory: deploy/compose
+        run: docker compose -f compose.yaml -f compose.dev.yaml up -d --wait postgres
+      - name: Install K9Ops through a PTY
+        run: ./deploy/scripts/e2e-install.sh
+      - name: Start the application
+        working-directory: deploy/compose
+        run: docker compose -f compose.yaml -f compose.dev.yaml up -d --wait app edge
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install Playwright
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Run the end-to-end suite
+        working-directory: frontend
+        env:
+          K9OPS_E2E_BASE_URL: http://127.0.0.1:8080
+        run: npm run e2e
+      - name: Application logs
+        if: failure()
+        working-directory: deploy/compose
+        run: docker compose -f compose.yaml -f compose.dev.yaml logs --tail 200
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-report
+          path: frontend/playwright-report
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Tear down
+        if: always()
+        working-directory: deploy/compose
+        run: |
+          docker compose -f compose.yaml -f compose.dev.yaml down -v --remove-orphans
+          rm -rf secrets
+
+  deploy-staging:
+    name: Deploy staging
+    needs: [build, e2e]
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: staging
+      image: ${{ needs.build.outputs.image }}
+    secrets: inherit
+
+  deploy-prod:
+    name: Deploy production
+    needs: [build, e2e]
+    if: startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/deploy.yml
+    with:
+      environment: production
+      image: ${{ needs.build.outputs.image }}
+    secrets: inherit
