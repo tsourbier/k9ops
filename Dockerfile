@@ -13,7 +13,7 @@ COPY frontend/ ./
 RUN npm run build
 
 # --- Back end ----------------------------------------------------------------
-FROM maven:3.10-eclipse-temurin-21@sha256:cb4a3b073836d89b4d9d5589abac7d3d4bf1fc68fb748a8aae5c5b31ae877f9c AS backend
+FROM maven:3-eclipse-temurin-27@sha256:d83a21e811015316979636601b39ad091a98b3dd544268e4ebb3521401daa6b4 AS backend
 WORKDIR /backend
 COPY backend/pom.xml ./
 RUN --mount=type=cache,id=maven-repo,target=/root/.m2 \
